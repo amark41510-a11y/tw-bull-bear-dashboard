@@ -11,6 +11,7 @@
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
 9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 155% +1；高於 190% -1
 10. 日本日經 225 與韓國 KOSPI：兩者都高於 60 日線 +1；兩者都低於 60 日線 -1；其他 0
+11. 【長線】CCC 利差：高於 60 日線 -1；否則若已從近 120 日最高點回落超過 10% +1（兩者同時成立以 -1 為準）
 （2026-12-18 依兩年回測調整：匯率、利差改 20 日線，外資門檻改 1,000 億，拿掉 AAA 利差）
 總分 -N ~ +N（N = 指標數）：>= ceil(N/2) 多、正分 偏多、0 中性、負分 偏空、<= -ceil(N/2) 空
 
@@ -512,11 +513,43 @@ def asia_markets() -> dict:
     }
 
 
-ORDER = ["foreign", "fx", "margin", "bbb", "ccc", "pmi_no", "light", "money", "kd", "asia"]
+# ---------- 11. 長線 CCC ----------
+def ccc_lt_score(vals: list) -> int | None:
+    if len(vals) < 60:
+        return None
+    cur, m60, hi = vals[-1], sum(vals[-60:]) / 60, max(vals[-120:])
+    return -1 if cur > m60 else 1 if cur <= hi * 0.9 else 0
+
+
+def ccc_long() -> dict:
+    start = (datetime.now(TPE).date() - timedelta(days=400)).isoformat()
+    rows = []
+    for r in csv.reader(io.StringIO(fetch(FRED_CSV.format(sid="BAMLH0A3HYC", start=start),
+                                          {"User-Agent": "curl/8.5.0"}).decode("utf-8-sig"))):
+        try:
+            rows.append((r[0], float(r[1])))
+        except (ValueError, IndexError):
+            continue
+    vals = [v for _, v in rows]
+    s = ccc_lt_score(vals)
+    cur, m60, hi = vals[-1], sum(vals[-60:]) / 60, max(vals[-120:])
+    drop = (1 - cur / hi) * 100
+    reason = {-1: "高於 60 日線", 1: f"低於 60 日線，且已從近 120 日高點回落 {drop:.1f}%",
+              0: f"低於 60 日線，但距近 120 日高點只回落 {drop:.1f}%（未達 10%）"}[s]
+    pts = [{"x": d, "y": v, "ma": round(sum(vals[i - 59:i + 1]) / 60, 3)} for i, (d, v) in enumerate(rows) if i >= 59][-180:]
+    return {
+        "id": "ccc_lt", "name": "美國 CCC 級信用利差（長線）", "period": rows[-1][0], "score": s, "reason": reason,
+        "value": f"{cur:.2f}%", "sub": f"60 日線 {m60:.2f}%｜近 120 日高點 {hi:.2f}%",
+        "chart": {"kind": "line", "ma_label": "60 日線", "unit": "%", "points": pts},
+        "freq": "美國每個營業日（FRED 約延遲 1–2 天）",
+    }
+
+
+ORDER = ["foreign", "fx", "margin", "bbb", "ccc", "pmi_no", "light", "money", "kd", "asia", "ccc_lt"]
 # 2026-12-18 使用者要求分成短線與長線兩個儀表板，各自計分
 GROUPS = {
     "short": {"name": "台股短線儀表板", "ids": ["foreign", "fx", "margin", "bbb", "ccc"]},
-    "long": {"name": "台股長線儀表板", "ids": ["pmi_no", "light", "money", "kd", "asia"]},
+    "long": {"name": "台股長線儀表板", "ids": ["pmi_no", "light", "money", "kd", "asia", "ccc_lt"]},
 }
 
 
@@ -537,7 +570,7 @@ def main(out_path: str) -> None:
     inds, errors = [], []
     jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
     jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
-    jobs += [("kd", taiex_kd), ("asia", asia_markets)]
+    jobs += [("kd", taiex_kd), ("asia", asia_markets), ("ccc_lt", ccc_long)]
     if INCLUDE_MARGIN:
         jobs.append(("margin", margin_ratio))
     for jname, fn in jobs:

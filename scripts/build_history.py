@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_data import (CBC_FX, CBC_MS, FOREIGN_DAYS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
                         MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
                         load_state, monthly_kd, save_state, streak, taiex_ohlc, INCLUDE_MARGIN,
-                        above_ma, asia_score, asia_series, GROUPS, group_scores)
+                        above_ma, asia_score, asia_series, GROUPS, group_scores, ccc_lt_score)
 
 START = date(2024, 1, 1)
 TWSE_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={d}&response=json"
@@ -153,6 +153,11 @@ def main(out_path: str) -> None:
         if INCLUDE_MARGIN and d in margin:
             v = margin[d]
             parts["margin"] = 1 if v < MARGIN_LOW else -1 if v > MARGIN_HIGH else 0
+        rows = spreads["ccc"]
+        k = bisect.bisect_left([r[0] for r in rows], d)
+        v = ccc_lt_score([r[1] for r in rows[:k]])
+        if v is not None:
+            parts["ccc_lt"] = v
         a, b = above_ma(asia["n225"], d), above_ma(asia["kospi"], d)
         if a and b:
             parts["asia"] = asia_score(a, b)
