@@ -1,0 +1,35 @@
+name: 回補外資歷史資料（手動）
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "起始日期 YYYY-MM-DD"
+        default: "2017-12-01"
+      end:
+        description: "結束日期 YYYY-MM-DD"
+        default: "2026-10-04"
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 回補
+        run: python scripts/backfill_foreign.py "${{ inputs.start }}" "${{ inputs.end }}"
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/foreign_flow.json
+          git diff --cached --quiet && exit 0
+          git commit -m "回補外資歷史資料 ${{ inputs.start }} ~ ${{ inputs.end }}"
+          git pull --rebase origin main
+          git push
