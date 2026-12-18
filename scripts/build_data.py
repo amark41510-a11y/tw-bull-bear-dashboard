@@ -7,7 +7,8 @@
 3. 新台幣匯率（USD/TWD）：最新收盤低於 10 日均線（台幣升值）+1；高於 10 日均線（台幣貶值）-1
 4. 外資買賣超：近 10 個交易日累計買超超過 500 億 +1；累計賣超超過 500 億 -1；其他 0
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
-總分 -5 ~ +5：>=+3 多、+1~+2 偏多、0 中性、-1~-2 偏空、<=-3 空
+6-8. 美國 AAA／BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）-1
+總分 -N ~ +N（N = 指標數）：>= ceil(N/2) 多、正分 偏多、0 中性、負分 偏空、<= -ceil(N/2) 空
 
 資料來源：
 - 國發會 景氣指標及燈號 https://data.gov.tw/dataset/6099
@@ -15,6 +16,7 @@
 - 中央銀行 新臺幣對美元收盤匯率 https://data.gov.tw/dataset/7232
 - 中央銀行 貨幣總計數（日平均） https://data.gov.tw/dataset/6024
 - 臺灣證券交易所 三大法人買賣金額統計表 BFI82U
+- FRED（聖路易聯準銀行）ICE BofA 信用利差：BAMLC0A1CAAA、BAMLC0A4CBBB、BAMLH0A3HYC
 """
 import csv
 import io
@@ -43,6 +45,7 @@ NDC_SIGNAL_ZIP = (
 PMI_PDF = "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/taiwan/{m}-{y}-taiwan-manufacturing-pmi.pdf"
 CBC_FX = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("外匯局") + "/FTDOpenData015.csv"
 CBC_MS = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("經研處") + "/EF15M01.csv"
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start}"
 TWSE_BFI = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={d}&response=json"
 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
@@ -50,9 +53,17 @@ MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 FOREIGN_THRESHOLD = 500e8  # 500 億
 
 
-def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
-        return r.read()
+def fetch(url: str, ua: dict | None = None, tries: int = 3) -> bytes:
+    for k in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=ua or UA), timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError:
+            raise
+        except Exception:  # noqa: BLE001 連線不穩時重試
+            if k == tries - 1:
+                raise
+            time.sleep(5)
 
 
 def load_state(name: str) -> dict:
@@ -283,18 +294,53 @@ def money_gap() -> dict:
     }
 
 
-def label(total: int) -> str:
-    return "多" if total >= 3 else "偏多" if total >= 1 else "中性" if total == 0 else "偏空" if total >= -2 else "空"
+# ---------- 6-8. 美國信用利差 ----------
+SPREADS = [("BAMLC0A1CAAA", "aaa", "美國 AAA 級信用利差"),
+           ("BAMLC0A4CBBB", "bbb", "美國 BBB 級信用利差"),
+           ("BAMLH0A3HYC", "ccc", "美國 CCC 級信用利差")]
+
+
+def credit_spread(sid: str, iid: str, name: str) -> dict:
+    start = (datetime.now(TPE).date() - timedelta(days=270)).isoformat()
+    rows = []
+    for r in csv.reader(io.StringIO(fetch(FRED_CSV.format(sid=sid, start=start), {"User-Agent": "curl/8.5.0"}).decode("utf-8-sig"))):
+        try:
+            rows.append((r[0], float(r[1])))
+        except (ValueError, IndexError):
+            continue  # 表頭或缺值（"."）
+    vals = [v for _, v in rows]
+    ma = lambda i: sum(vals[i - 9:i + 1]) / 10
+    pts = [{"x": d, "y": v, "ma": round(ma(i), 3)} for i, (d, v) in enumerate(rows) if i >= 9][-120:]
+    cur, m10 = vals[-1], ma(len(vals) - 1)
+    if cur < m10:
+        s, reason = 1, "低於 10 日線，利差下降"
+    elif cur > m10:
+        s, reason = -1, "高於 10 日線，利差上升"
+    else:
+        s, reason = 0, "等於 10 日線"
+    return {
+        "id": iid, "name": name, "period": rows[-1][0], "score": s, "reason": reason,
+        "value": f"{cur:.2f}%", "sub": f"10 日線 {m10:.3f}%",
+        "chart": {"kind": "line", "ma_label": "10 日線", "unit": "%", "points": pts},
+        "freq": "美國每個營業日（FRED 約延遲 1–2 天）",
+    }
+
+
+def label(total: int, n: int) -> str:
+    big = (n + 1) // 2
+    return "多" if total >= big else "偏多" if total > 0 else "中性" if total == 0 else "偏空" if total > -big else "空"
 
 
 def main(out_path: str) -> None:
     inds, errors = [], []
-    for fn in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap):
+    jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
+    jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
+    for jname, fn in jobs:
         try:
             inds.append(fn())
         except Exception as e:  # noqa: BLE001 一項失敗不影響其他項
-            errors.append(f"{fn.__name__}: {e}")
-            print(f"error: {fn.__name__}: {e}", file=sys.stderr)
+            errors.append(f"{jname}: {e}")
+            print(f"error: {jname}: {e}", file=sys.stderr)
     out = Path(out_path)
     if errors and out.exists():
         # 失敗的指標沿用上次結果，避免網頁少一張卡
@@ -304,19 +350,22 @@ def main(out_path: str) -> None:
             if k not in have:
                 v["stale"] = True
                 inds.append(v)
+    order = ["pmi_no", "light", "fx", "foreign", "money", "aaa", "bbb", "ccc"]
+    inds.sort(key=lambda i: order.index(i["id"]) if i["id"] in order else 99)
     total = sum(i["score"] for i in inds)
+    n = len(inds)
     data = {
         "updated_at": datetime.now(TPE).isoformat(timespec="minutes"),
-        "total": {"score": total, "label": label(total), "max": len(inds)},
+        "total": {"score": total, "label": label(total, n), "max": n},
         "indicators": inds,
         "errors": errors,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"總分 {total:+d}（{label(total)}）")
+    print(f"總分 {total:+d}（{label(total, n)}）")
     for i in inds:
         print(f"  {i['name']}: {i['score']:+d} {i['value']} {i['reason']}")
-    if len(errors) == 5:
+    if len(errors) == len(jobs):
         sys.exit(1)
 
 

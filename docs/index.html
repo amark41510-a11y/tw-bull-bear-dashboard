@@ -54,8 +54,9 @@ th:first-child,td:first-child{text-align:left}
       <li><b>新台幣匯率（USD/TWD）</b>：最新收盤低於 10 日均線（台幣升值）+1；高於 10 日均線（台幣貶值）−1。</li>
       <li><b>外資買賣超</b>：近 10 個交易日累計買超超過 500 億 +1；賣超超過 500 億 −1。</li>
       <li><b>M1B 年增率 − M2 年增率</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
-      <li>其餘情況皆為 0 分。<b>總分</b> −5 到 +5：+3 以上「多」、+1~+2「偏多」、0「中性」、−1~−2「偏空」、−3 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
-      <li>資料來源：國家發展委員會、中華經濟研究院、中央銀行、臺灣證券交易所。本頁僅供參考，不構成投資建議。</li>
+      <li><b>美國 AAA／BBB／CCC 級信用利差</b>（ICE BofA 選擇權調整利差）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）−1。</li>
+      <li>其餘情況皆為 0 分。<b>總分</b> −8 到 +8：+4 以上「多」、+1~+3「偏多」、0「中性」、−1~−3「偏空」、−4 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
+      <li>資料來源：國家發展委員會、中華經濟研究院、中央銀行、臺灣證券交易所、聖路易聯準銀行 FRED。本頁僅供參考，不構成投資建議。</li>
     </ul>
   </section>
 </main>
@@ -113,7 +114,7 @@ function chart(host,pts,c){
   hit.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");hideTip()});
 }
 function tipText(p,c){
-  let t=`<b>${p.x}</b>　${p.y}${c.unit?" "+c.unit:""}`;
+  let t=`<b>${p.x}</b>　${p.y}${c.unit?(c.unit==="%"?"%":" "+c.unit):""}`;
   if(p.light)t+=` 分｜${p.light}燈`;
   if(p.ma!=null)t+=`｜10 日線 ${p.ma}`;
   if(p.day!=null)t=`<b>${p.x}</b>　近 10 日累計 ${p.y} 億｜當日 ${p.day} 億`;
