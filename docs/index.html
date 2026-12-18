@@ -44,18 +44,18 @@ th:first-child,td:first-child{text-align:left}
 
   <section class="card hero" id="hero"></section>
 
-  <div class="grid2">
-    <section class="card" id="pmi"></section>
-    <section class="card" id="light"></section>
-  </div>
+  <div class="grid2" id="cards"></div>
 
   <section class="card rules">
     <h2>判斷規則</h2>
     <ul>
-      <li><b>台灣製造業 PMI</b>：高於 50 且較上月上升 +1；低於 50 且較上月下降 −1；其他 0。每月初公布。</li>
-      <li><b>景氣對策信號</b>（逆勢，藍燈買紅燈賣）：藍燈、黃藍燈 +1；綠燈 0；黃紅燈、紅燈 −1。每月下旬公布。</li>
-      <li><b>總體</b>：兩者相加，+2 多、+1 偏多、0 中性、−1 偏空、−2 空。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
-      <li>資料來源：國家發展委員會，經<a href="https://data.gov.tw/dataset/6099">政府資料開放平台</a>、<a href="https://data.gov.tw/dataset/6100">PMI 資料集</a>取得。本頁僅供參考，不構成投資建議。</li>
+      <li><b>PMI 新訂單指數</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
+      <li><b>景氣對策信號</b>：連續兩個月藍燈 +1；目前紅燈且已連續超過 3 個月 −1。</li>
+      <li><b>新台幣匯率（USD/TWD）</b>：最新收盤低於 10 日均線（台幣升值）+1；高於 10 日均線（台幣貶值）−1。</li>
+      <li><b>外資買賣超</b>：近 10 個交易日累計買超超過 500 億 +1；賣超超過 500 億 −1。</li>
+      <li><b>M1B 年增率 − M2 年增率</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
+      <li>其餘情況皆為 0 分。<b>總分</b> −5 到 +5：+3 以上「多」、+1~+2「偏多」、0「中性」、−1~−2「偏空」、−3 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
+      <li>資料來源：國家發展委員會、中華經濟研究院、中央銀行、臺灣證券交易所。本頁僅供參考，不構成投資建議。</li>
     </ul>
   </section>
 </main>
@@ -73,61 +73,77 @@ function hideTip(){tip.style.display="none"}
 const NS="http://www.w3.org/2000/svg";
 const el=(t,a,p)=>{const n=document.createElementNS(NS,t);for(const k in a)n.setAttribute(k,a[k]);p&&p.appendChild(n);return n};
 
-function chart(host,hist,{key,ymin,ymax,ref,refLabel,kind,fmt,colorOf,ticks}){
-  const W=420,H=180,L=32,R=8,T=10,B=22,iw=W-L-R,ih=H-T-B;
+function chart(host,pts,c){
+  const W=420,H=180,L=40,R=8,T=10,B=22,iw=W-L-R,ih=H-T-B,n=pts.length;
   const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},host);
-  const band=kind!=="line";const x=i=>band?L+(i+0.5)*iw/hist.length:L+(hist.length===1?iw/2:i*iw/(hist.length-1));
+  const band=c.kind!=="line";
+  const x=i=>band?L+(i+0.5)*iw/n:L+(n===1?iw/2:i*iw/(n-1));
+  let ys=pts.map(p=>p.y);if(c.kind==="line"&&pts[0].ma!=null)ys=ys.concat(pts.map(p=>p.ma));
+  if(c.ref!=null)ys.push(c.ref);(c.refs||[]).forEach(r=>ys.push(r.v));if(c.kind==="bar_pm")ys.push(0);
+  let ymin=c.ymin??Math.min(...ys),ymax=c.ymax??Math.max(...ys);
+  if(c.ymin==null){const pad=(ymax-ymin)*0.08||1;ymin-=pad;ymax+=pad}
   const y=v=>T+ih-(v-ymin)/(ymax-ymin)*ih;
-  (ticks||[0,1,2,3,4,5].map(k=>ymin+(ymax-ymin)*k/5)).forEach(v=>{const yy=y(v);
-    el("line",{x1:L,x2:W-R,y1:yy,y2:yy,stroke:css("--grid"),"stroke-width":1},svg);
-    el("text",{x:L-6,y:yy+4,"text-anchor":"end"},svg).textContent=Math.round(v)});
-  if(ref!=null){el("line",{x1:L,x2:W-R,y1:y(ref),y2:y(ref),stroke:css("--text2"),"stroke-dasharray":"4 3","stroke-width":1},svg);
-    el("text",{x:W-R,y:y(ref)-4,"text-anchor":"end"},svg).textContent=refLabel}
-  hist.forEach((d,i)=>{if(i%6===0||i===hist.length-1)el("text",{x:x(i),y:H-6,"text-anchor":"middle"},svg).textContent=d.month.replace("-","/").slice(2)});
-  if(kind==="line"){
-    el("path",{d:hist.map((d,i)=>(i?"L":"M")+x(i)+","+y(d[key])).join(""),fill:"none",stroke:css("--line"),"stroke-width":2,"stroke-linejoin":"round"},svg);
-    const last=hist.length-1;el("circle",{cx:x(last),cy:y(hist[last][key]),r:4,fill:css("--line"),stroke:css("--card"),"stroke-width":2},svg);
+  const ticks=c.ticks||[0,1,2,3,4].map(k=>ymin+(ymax-ymin)*k/4);
+  const dec=(ymax-ymin)<2?2:(ymax-ymin)<10?1:0;
+  ticks.forEach(v=>{const yy=y(v);el("line",{x1:L,x2:W-R,y1:yy,y2:yy,stroke:css("--grid"),"stroke-width":1},svg);
+    el("text",{x:L-6,y:yy+4,"text-anchor":"end"},svg).textContent=c.ticks?v:v.toFixed(dec)});
+  if(c.ref!=null){el("line",{x1:L,x2:W-R,y1:y(c.ref),y2:y(c.ref),stroke:css("--text2"),"stroke-dasharray":"4 3","stroke-width":1},svg);
+    el("text",{x:W-R,y:y(c.ref)-4,"text-anchor":"end"},svg).textContent=c.ref_label||""}
+  (c.refs||[]).forEach(r=>{el("line",{x1:L,x2:W-R,y1:y(r.v),y2:y(r.v),stroke:css("--text2"),"stroke-dasharray":"4 3","stroke-width":1},svg);
+    el("text",{x:W-R,y:y(r.v)+(r.v<0?12:-4),"text-anchor":"end"},svg).textContent=r.label});
+  const step=Math.ceil(n/5);
+  pts.forEach((p,i)=>{if((i%step===0&&n-1-i>=step*0.9)||i===n-1)el("text",{x:x(i),y:H-6,"text-anchor":i===n-1?"end":"middle"},svg).textContent=p.x.slice(2).replaceAll("-","/")});
+  if(c.kind==="line"){
+    const path=k=>pts.map((p,i)=>(i?"L":"M")+x(i)+","+y(p[k])).join("");
+    if(pts[0].ma!=null)el("path",{d:path("ma"),fill:"none",stroke:css("--text2"),"stroke-width":1.5,"stroke-dasharray":"3 2"},svg);
+    el("path",{d:path("y"),fill:"none",stroke:css("--line"),"stroke-width":2,"stroke-linejoin":"round"},svg);
+    el("circle",{cx:x(n-1),cy:y(pts[n-1].y),r:4,fill:css("--line"),stroke:css("--card"),"stroke-width":2},svg);
   }else{
-    const bw=Math.max(3,iw/hist.length-2);
-    hist.forEach((d,i)=>{const top=y(d[key]),base=y(ymin);
-      el("path",{d:`M${x(i)-bw/2},${base}V${top+3}q0,-3 3,-3h${bw-6}q3,0 3,3V${base}Z`,fill:css(colorOf(d))},svg)});
+    const bw=Math.max(1.5,iw/n-2),base=c.kind==="bar_pm"?y(0):y(ymin);
+    pts.forEach((p,i)=>{const top=y(p.y),h=Math.abs(base-top),yy=Math.min(base,top);
+      const col=c.kind==="bar_pm"?(p.y>=0?"--bull":"--bear"):(LIGHT_VAR[p.light]||"--neutral");
+      el("rect",{x:x(i)-bw/2,y:yy,width:bw,height:Math.max(h,1),rx:Math.min(2,bw/2),fill:css(col)},svg)});
   }
   const cross=el("line",{y1:T,y2:T+ih,stroke:css("--text2"),"stroke-width":1,visibility:"hidden"},svg);
   const hit=el("rect",{x:L,y:T,width:iw,height:ih,fill:"transparent"},svg);
   hit.addEventListener("mousemove",e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
-    const i=Math.max(0,Math.min(hist.length-1,band?Math.floor((px-L)/iw*hist.length):Math.round((px-L)/iw*(hist.length-1))));
+    const i=Math.max(0,Math.min(n-1,band?Math.floor((px-L)/iw*n):Math.round((px-L)/iw*(n-1))));
     cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
-    showTip(e,fmt(hist[i]))});
+    showTip(e,tipText(pts[i],c))});
   hit.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");hideTip()});
 }
-function table(host,hist,cols){
+function tipText(p,c){
+  let t=`<b>${p.x}</b>　${p.y}${c.unit?" "+c.unit:""}`;
+  if(p.light)t+=` 分｜${p.light}燈`;
+  if(p.ma!=null)t+=`｜10 日線 ${p.ma}`;
+  if(p.day!=null)t=`<b>${p.x}</b>　近 10 日累計 ${p.y} 億｜當日 ${p.day} 億`;
+  if(p.m1b!=null)t+=`｜M1B ${p.m1b}%、M2 ${p.m2}%`;
+  return t}
+function table(host,pts,c){
+  const cols=[["期間",p=>p.x],["數值",p=>p.y]];
+  if(pts[0].light)cols.push(["燈號",p=>p.light]);
+  if(pts[0].ma!=null)cols.push(["10 日線",p=>p.ma]);
+  if(pts[0].day!=null){cols[1][0]="10 日累計（億）";cols.push(["當日（億）",p=>p.day])}
+  if(pts[0].m1b!=null)cols.push(["M1B",p=>p.m1b],["M2",p=>p.m2]);
   const det=document.createElement("details");det.innerHTML="<summary>查看數據表</summary>";
   const t=document.createElement("table");
   t.innerHTML="<tr>"+cols.map(c=>`<th>${c[0]}</th>`).join("")+"</tr>"+
-    hist.slice().reverse().map(d=>"<tr>"+cols.map(c=>`<td>${c[1](d)}</td>`).join("")+"</tr>").join("");
+    pts.slice().reverse().map(p=>"<tr>"+cols.map(c=>`<td>${c[1](p)}</td>`).join("")+"</tr>").join("");
   det.appendChild(t);host.appendChild(det)}
-function head(host,ind,valueHtml){
-  host.innerHTML=`<h2>${ind.name}<span class="pill" style="background:var(${tone(ind.score)})">${word(ind.score)} ${sign(ind.score)}</span></h2>
-  <div class="val">${valueHtml}</div><div class="reason">${ind.month.replace("-"," 年 ")} 月｜${ind.reason}</div>`}
 
 fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(D=>{
   document.getElementById("updated").textContent="最後更新："+D.updated_at.replace("T"," ").slice(0,16)+"（台灣時間，每天 08:00 自動更新）";
-  const t=D.total,P=D.indicators.pmi,G=D.indicators.light;
+  const t=D.total;
   document.getElementById("hero").innerHTML=`<div class="big" style="color:var(${tone(t.score)})">${t.label}</div>
-    <div><div><b>總分 ${sign(t.score)}</b>（範圍 −2 到 +2）</div>
-    <div class="meta">PMI ${word(P.score)}（${P.month}）＋ 景氣燈號 ${word(G.score)}（${G.month}）</div></div>`;
-  const ph=document.getElementById("pmi");
-  head(ph,P,`${P.value.toFixed(1)}<small>較上月 ${P.change>0?"+":""}${P.change.toFixed(1)}</small>`);
-  const pv=P.history.map(d=>d.value);
-  chart(ph,P.history,{key:"value",kind:"line",ref:50,refLabel:"榮枯線 50",
-    ymin:Math.floor(Math.min(40,...pv)/5)*5,ymax:Math.ceil(Math.max(60,...pv)/5)*5,
-    fmt:d=>`<b>${d.month}</b>　PMI ${d.value.toFixed(1)}`});
-  table(ph,P.history,[["月份",d=>d.month],["PMI",d=>d.value.toFixed(1)]]);
-  const gh=document.getElementById("light");
-  head(gh,G,`${G.value} 分<small>${G.light}燈｜較上月 ${G.change>0?"+":""}${G.change}</small>`);
-  chart(gh,G.history,{key:"score",kind:"bar",ymin:9,ymax:45,ref:null,ticks:[9,17,23,32,38,45],
-    colorOf:d=>LIGHT_VAR[d.light]||"--neutral",fmt:d=>`<b>${d.month}</b>　${d.score} 分｜${d.light}燈`});
-  table(gh,G.history,[["月份",d=>d.month],["分數",d=>d.score],["燈號",d=>d.light]]);
+    <div><div><b>總分 ${sign(t.score)}</b>（範圍 −${t.max} 到 +${t.max}）</div>
+    <div class="meta">${D.indicators.map(i=>`${i.name.split("（")[0]} ${sign(i.score)}`).join("　")}</div></div>`;
+  const cards=document.getElementById("cards");
+  D.indicators.forEach(ind=>{
+    const sec=document.createElement("section");sec.className="card";cards.appendChild(sec);
+    sec.innerHTML=`<h2>${ind.name}<span class="pill" style="background:var(${tone(ind.score)})">${word(ind.score)} ${sign(ind.score)}</span></h2>
+      <div class="val">${ind.value}<small>${ind.sub||""}</small></div>
+      <div class="reason">${ind.period}｜${ind.reason}${ind.stale?"（本次更新失敗，沿用上次資料）":""}｜${ind.freq}</div>`;
+    chart(sec,ind.chart.points,ind.chart);table(sec,ind.chart.points,ind.chart)});
 }).catch(e=>{document.getElementById("updated").textContent="資料載入失敗："+e});
 </script>
 </body>
