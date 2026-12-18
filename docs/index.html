@@ -34,6 +34,10 @@ table{border-collapse:collapse;width:100%;margin-top:6px}
 td,th{padding:2px 6px;text-align:right;border-bottom:1px solid var(--grid)}
 th:first-child,td:first-child{text-align:left}
 .rules{font-size:13px;color:var(--text2)}
+.dash{margin-top:28px}
+.dtitle{font-size:22px;margin:0 0 12px;padding-left:10px;border-left:4px solid var(--line)}
+.jump{display:flex;gap:16px;font-size:14px;margin-bottom:4px}
+.jump a{color:var(--line);text-decoration:none}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
 .toolbar button{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--grid);background:var(--card);color:var(--text);cursor:pointer}
 .toolbar button.on{background:var(--text);color:var(--card);border-color:var(--text)}
@@ -45,24 +49,13 @@ th:first-child,td:first-child{text-align:left}
 <main>
   <h1>台股多空儀表板</h1>
   <div class="sub" id="updated">載入中…</div>
-
-  <section class="card hero" id="hero"></section>
-
-  <section class="card" id="histcard">
-    <h2>歷史多空分數（2024 年起）</h2>
-    <div class="reason">上：加權指數收盤；下：每日多空總分（紅色偏多、綠色偏空）。月資料以預估公布日之後才計入，避免事後諸葛。</div>
-    <div class="toolbar"><div id="histbtns">
-      <button data-r="3d">近 3 日</button><button data-r="10d">近 10 日</button><button data-r="30d">近 30 日</button><button data-r="6m">近 6 個月</button><button data-r="all">全部</button>
-    </div><button id="histreset" style="display:none">↺ 還原</button><span id="histrange" class="meta"></span></div>
-    <div id="hist"></div>
-    <div class="reason" style="margin-top:6px">在圖上按住滑鼠左右拖曳可以放大選取的區間，按兩下或按「還原」回到原本的範圍。</div>
-  </section>
-
-  <div class="grid2" id="cards"></div>
-
+  <nav class="jump"><a href="#dash-short">短線儀表板</a><a href="#dash-long">長線儀表板</a></nav>
+  <div id="dash-short" class="dash"></div>
+  <div id="dash-long" class="dash"></div>
   <section class="card rules">
     <h2>判斷規則</h2>
     <ul>
+      <li><b>【短線】外資買賣超、新台幣匯率、上市融資維持率、美國 BBB／CCC 利差；【長線】PMI 新訂單、景氣對策信號、M1B−M2、加權指數月 KD、日韓股市。</b>短線、長線各自加總，範圍 −5 到 +5。</li>
       <li><b>PMI 新訂單指數</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
       <li><b>景氣對策信號</b>：連續兩個月藍燈 +1；目前紅燈且已連續超過 3 個月 −1。</li>
       <li><b>新台幣匯率（USD/TWD）</b>：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）−1。</li>
@@ -72,7 +65,7 @@ th:first-child,td:first-child{text-align:left}
       <li><b>加權指數月 KD</b>（9,3,3）：月 K 值小於 20，或月 K 值大於月 D 值 +1；月 K 值小於月 D 值 −1。本月 K 棒用到當天為止的資料。</li>
       <li><b>日經 225 與韓國 KOSPI</b>：兩者都高於 60 日線 +1；兩者都低於 60 日線 −1。</li>
       <li><b>上市融資維持率</b>（融資餘額市值 ÷ 融資金額，自行估算）：低於 155% +1；高於 190% −1。</li>
-      <li>其餘情況皆為 0 分。<b>總分</b> −10 到 +10：+5 以上「多」、+1~+4「偏多」、0「中性」、−1~−4「偏空」、−5 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
+      <li>其餘情況皆為 0 分。各儀表板總分 −5 到 +5：+3 以上「多」、+1~+2「偏多」、0「中性」、−1~−2「偏空」、−3 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
       <li>資料來源：國家發展委員會、中華經濟研究院、中央銀行、臺灣證券交易所、聖路易聯準銀行 FRED。本頁僅供參考，不構成投資建議。</li>
     </ul>
   </section>
@@ -149,14 +142,14 @@ function table(host,pts,c){
     pts.slice().reverse().map(p=>"<tr>"+cols.map(c=>`<td>${c[1](p)}</td>`).join("")+"</tr>").join("");
   det.appendChild(t);host.appendChild(det)}
 
-function histChart(host,H,D){
+function histChart(host,D,key,max){
   host.innerHTML="";
   const n=D.length,W=900,L=48,R=10,T1=10,H1=200,G=16,H2=130,B=24,Ht=T1+H1+G+H2+B,iw=W-L-R;
   const svg=el("svg",{viewBox:`0 0 ${W} ${Ht}`,role:"img",style:"touch-action:none;cursor:crosshair"},host);
   const x=i=>L+(i+0.5)*iw/n;
   const tv=D.map(d=>d.taiex);let tmin=Math.min(...tv),tmax=Math.max(...tv);const pad=(tmax-tmin)*0.08||tmax*0.01;tmin-=pad;tmax+=pad;
   const y1=v=>T1+H1-(v-tmin)/(tmax-tmin)*H1;
-  const M=H.max,y2=v=>T1+H1+G+H2/2-v/M*(H2/2);
+  const M=max,y2=v=>T1+H1+G+H2/2-v/M*(H2/2);
   for(let k=0;k<=4;k++){const v=tmin+(tmax-tmin)*k/4;el("line",{x1:L,x2:W-R,y1:y1(v),y2:y1(v),stroke:css("--grid")},svg);
     el("text",{x:L-6,y:y1(v)+4,"text-anchor":"end"},svg).textContent=Math.round(v).toLocaleString()}
   const half=Math.ceil(M/2);
@@ -165,10 +158,9 @@ function histChart(host,H,D){
   el("path",{d:D.map((d,i)=>(i?"L":"M")+x(i)+","+y1(d.taiex)).join(""),fill:"none",stroke:css("--line"),"stroke-width":n<40?2:1.5},svg);
   if(n<=30)D.forEach((d,i)=>el("circle",{cx:x(i),cy:y1(d.taiex),r:3,fill:css("--line")},svg));
   const bw=Math.min(36,Math.max(0.6,iw/n*(n<=60?0.7:1)-0.4)),bull=css("--bull"),bear=css("--bear");
-  D.forEach((d,i)=>{if(!d.score)return;const a=y2(0),b=y2(d.score);
-    el("rect",{x:x(i)-bw/2,y:Math.min(a,b),width:bw,height:Math.abs(a-b),rx:n<=60?2:0,fill:d.score>0?bull:bear},svg);
-    if(n<=30)el("text",{x:x(i),y:d.score>0?b-4:b+12,"text-anchor":"middle"},svg).textContent=sign(d.score)});
-  // x 軸標籤：依顯示天數決定密度
+  D.forEach((d,i)=>{const sc=d[key];if(!sc)return;const a=y2(0),b=y2(sc);
+    el("rect",{x:x(i)-bw/2,y:Math.min(a,b),width:bw,height:Math.abs(a-b),rx:n<=60?2:0,fill:sc>0?bull:bear},svg);
+    if(n<=30)el("text",{x:x(i),y:sc>0?b-4:b+12,"text-anchor":"middle"},svg).textContent=sign(sc)});
   const lab=[];
   if(n<=12)D.forEach((d,i)=>lab.push([i,d.d.slice(5).replace("-","/")]));
   else if(n<=70){const st=Math.ceil(n/8);D.forEach((d,i)=>{if(i%st===0)lab.push([i,d.d.slice(5).replace("-","/")])})}
@@ -178,51 +170,64 @@ function histChart(host,H,D){
   const cross=el("line",{y1:T1,y2:T1+H1+G+H2,stroke:css("--text2"),visibility:"hidden"},svg);
   const sel=el("rect",{y:T1,height:H1+G+H2,fill:css("--line"),opacity:0.15,visibility:"hidden"},svg);
   const hit=el("rect",{x:L,y:T1,width:iw,height:H1+G+H2,fill:"transparent"},svg);
-  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",aaa:"AAA",bbb:"BBB",ccc:"CCC",kd:"月KD",margin:"融資維持率",asia:"日韓"};
+  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",bbb:"BBB",ccc:"CCC",kd:"月KD",margin:"融資維持率",asia:"日韓"};
+  const ids=GROUPS[key].ids;
   const idxAt=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;return Math.max(0,Math.min(n-1,Math.floor((px-L)/iw*n)))};
   let drag=null;
   hit.addEventListener("pointerdown",e=>{drag=idxAt(e);hit.setPointerCapture(e.pointerId)});
   hit.addEventListener("pointermove",e=>{const i=idxAt(e),d=D[i];
     cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
     if(drag!=null){const a=Math.min(drag,i),b=Math.max(drag,i);sel.setAttribute("x",x(a)-iw/n/2);sel.setAttribute("width",(b-a+1)*iw/n);sel.setAttribute("visibility","visible")}
-    showTip(e,`<b>${d.d}</b>　加權指數 ${d.taiex.toLocaleString()}<br>總分 ${sign(d.score)}（${d.label}）<br>`+
-      Object.entries(d.parts).map(([k,v])=>`${NAMES[k]||k} ${sign(v)}`).join("、"))});
+    showTip(e,`<b>${d.d}</b>　加權指數 ${d.taiex.toLocaleString()}<br>${GROUPS[key].name.replace("台股","")}總分 ${sign(d[key])}（${d[key+"_label"]}）<br>`+
+      ids.filter(k=>k in d.parts).map(k=>`${NAMES[k]} ${sign(d.parts[k])}`).join("、"))});
   hit.addEventListener("pointerup",e=>{if(drag==null)return;const i=idxAt(e),a=Math.min(drag,i),b=Math.max(drag,i);drag=null;
-    sel.setAttribute("visibility","hidden");if(b-a>=2){hideTip();HZ.zoom(D.slice(a,b+1))}});
+    sel.setAttribute("visibility","hidden");if(b-a>=2){hideTip();Z[key].zoom(D.slice(a,b+1))}});
   hit.addEventListener("pointerleave",()=>{if(drag==null){cross.setAttribute("visibility","hidden");hideTip()}});
-  hit.addEventListener("dblclick",()=>HZ.reset());
+  hit.addEventListener("dblclick",()=>Z[key].reset());
 }
-const HZ={H:null,range:"all",
-  slice(){const D=this.H.days,m={"3d":3,"10d":10,"30d":30};
-    if(m[this.range])return D.slice(-m[this.range]);
-    if(this.range==="6m"){const c=new Date(D[D.length-1].d);c.setMonth(c.getMonth()-6);const s=c.toISOString().slice(0,10);return D.filter(d=>d.d>=s)}
-    return D},
-  draw(D){histChart(document.getElementById("hist"),this.H,D);
-    document.getElementById("histrange").textContent=`${D[0].d} ～ ${D[D.length-1].d}（${D.length} 個交易日）`},
-  set(r){this.range=r;document.querySelectorAll("#histbtns button").forEach(b=>b.classList.toggle("on",b.dataset.r===r));
-    document.getElementById("histreset").style.display="none";this.draw(this.slice())},
-  zoom(D){document.querySelectorAll("#histbtns button").forEach(b=>b.classList.remove("on"));
-    document.getElementById("histreset").style.display="";this.draw(D)},
-  reset(){this.set(this.range)}};
-document.querySelectorAll("#histbtns button").forEach(b=>b.addEventListener("click",()=>HZ.set(b.dataset.r)));
-document.getElementById("histreset").addEventListener("click",()=>HZ.reset());
-fetch("history.json",{cache:"no-store"}).then(r=>r.json()).then(H=>{HZ.H=H;const h=location.hash.slice(1);HZ.set(["3d","10d","30d","6m","all"].includes(h)?h:"all")})
-  .catch(()=>{document.getElementById("histcard").style.display="none"});
-
-fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(D=>{
+let GROUPS={},HIST=null;const Z={};
+function makeZoom(key,root){
+  const btns=root.querySelectorAll(".histbtns button"),reset=root.querySelector(".histreset"),rng=root.querySelector(".histrange"),host=root.querySelector(".hist");
+  const z={range:"all",
+    slice(){const D=HIST.days,m={"3d":3,"10d":10,"30d":30};
+      if(m[this.range])return D.slice(-m[this.range]);
+      if(this.range==="6m"){const c=new Date(D[D.length-1].d);c.setMonth(c.getMonth()-6);const s=c.toISOString().slice(0,10);return D.filter(d=>d.d>=s)}
+      return D},
+    draw(D){histChart(host,D,key,HIST.max[key]);rng.textContent=`${D[0].d} ～ ${D[D.length-1].d}（${D.length} 個交易日）`},
+    set(r){this.range=r;btns.forEach(b=>b.classList.toggle("on",b.dataset.r===r));reset.style.display="none";this.draw(this.slice())},
+    zoom(D){btns.forEach(b=>b.classList.remove("on"));reset.style.display="";this.draw(D)},
+    reset(){this.set(this.range)}};
+  btns.forEach(b=>b.addEventListener("click",()=>z.set(b.dataset.r)));reset.addEventListener("click",()=>z.reset());
+  Z[key]=z;return z}
+function card(ind){
+  const sec=document.createElement("section");sec.className="card";
+  sec.innerHTML=`<h2>${ind.name}<span class="pill" style="background:var(${tone(ind.score)})">${word(ind.score)} ${sign(ind.score)}</span></h2>
+    <div class="val">${ind.value}<small>${ind.sub||""}</small></div>
+    <div class="reason">${ind.period}｜${ind.reason}${ind.stale?"（本次更新失敗，沿用上次資料）":""}｜${ind.freq}</div>`;
+  if(ind.chart_note){const n=document.createElement("div");n.className="reason";n.textContent=ind.chart_note;sec.appendChild(n)}
+  chart(sec,ind.chart.points,ind.chart);table(sec,ind.chart.points,ind.chart);return sec}
+function dash(key,g,inds){
+  const root=document.getElementById("dash-"+key);
+  const mine=g.ids.map(id=>inds.find(i=>i.id===id)).filter(Boolean);
+  root.innerHTML=`<h2 class="dtitle">${g.name}</h2>
+    <section class="card hero"><div class="big" style="color:var(${tone(g.score)})">${g.label}</div>
+      <div><div><b>總分 ${sign(g.score)}</b>（範圍 −${g.max} 到 +${g.max}）</div>
+      <div class="meta">${mine.map(i=>`${i.name.split("（")[0]} ${sign(i.score)}`).join("　")}</div></div></section>
+    <section class="card"><h2>${g.name.replace("台股","")}歷史分數（2024 年起）</h2>
+      <div class="reason">上：加權指數收盤；下：每日${g.name.replace("台股","").replace("儀表板","")}總分（紅色偏多、綠色偏空）。</div>
+      <div class="toolbar"><div class="histbtns">
+        <button data-r="3d">近 3 日</button><button data-r="10d">近 10 日</button><button data-r="30d">近 30 日</button><button data-r="6m">近 6 個月</button><button data-r="all">全部</button>
+      </div><button class="histreset" style="display:none">↺ 還原</button><span class="histrange meta"></span></div>
+      <div class="hist"></div>
+      <div class="reason" style="margin-top:6px">在圖上按住滑鼠左右拖曳可以放大，按兩下或按「還原」回到原本的範圍。</div></section>
+    <div class="grid2"></div>`;
+  const grid=root.querySelector(".grid2");mine.forEach(i=>grid.appendChild(card(i)));
+  return makeZoom(key,root)}
+Promise.all([fetch("data.json",{cache:"no-store"}).then(r=>r.json()),fetch("history.json",{cache:"no-store"}).then(r=>r.json()).catch(()=>null)]).then(([D,H])=>{
   document.getElementById("updated").textContent="最後更新："+D.updated_at.replace("T"," ").slice(0,16)+"（台灣時間，每天 07:00 自動更新）";
-  const t=D.total;
-  document.getElementById("hero").innerHTML=`<div class="big" style="color:var(${tone(t.score)})">${t.label}</div>
-    <div><div><b>總分 ${sign(t.score)}</b>（範圍 −${t.max} 到 +${t.max}）</div>
-    <div class="meta">${D.indicators.map(i=>`${i.name.split("（")[0]} ${sign(i.score)}`).join("　")}</div></div>`;
-  const cards=document.getElementById("cards");
-  D.indicators.forEach(ind=>{
-    const sec=document.createElement("section");sec.className="card";cards.appendChild(sec);
-    sec.innerHTML=`<h2>${ind.name}<span class="pill" style="background:var(${tone(ind.score)})">${word(ind.score)} ${sign(ind.score)}</span></h2>
-      <div class="val">${ind.value}<small>${ind.sub||""}</small></div>
-      <div class="reason">${ind.period}｜${ind.reason}${ind.stale?"（本次更新失敗，沿用上次資料）":""}｜${ind.freq}</div>`;
-    if(ind.chart_note){const n=document.createElement("div");n.className="reason";n.textContent=ind.chart_note;sec.appendChild(n)}
-    chart(sec,ind.chart.points,ind.chart);table(sec,ind.chart.points,ind.chart)});
+  GROUPS=D.groups;HIST=H;
+  const h=location.hash.slice(1),init=["3d","10d","30d","6m","all"].includes(h)?h:"all";
+  ["short","long"].forEach(k=>{const z=dash(k,D.groups[k],D.indicators);if(H)z.set(init);else document.querySelector(`#dash-${k} .hist`).closest(".card").style.display="none"});
 }).catch(e=>{document.getElementById("updated").textContent="資料載入失敗："+e});
 </script>
 </body>

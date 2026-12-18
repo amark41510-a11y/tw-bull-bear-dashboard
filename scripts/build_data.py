@@ -512,7 +512,20 @@ def asia_markets() -> dict:
     }
 
 
-ORDER = ["pmi_no", "light", "fx", "foreign", "money", "bbb", "ccc", "kd", "margin", "asia"]
+ORDER = ["foreign", "fx", "margin", "bbb", "ccc", "pmi_no", "light", "money", "kd", "asia"]
+# 2026-12-18 使用者要求分成短線與長線兩個儀表板，各自計分
+GROUPS = {
+    "short": {"name": "台股短線儀表板", "ids": ["foreign", "fx", "margin", "bbb", "ccc"]},
+    "long": {"name": "台股長線儀表板", "ids": ["pmi_no", "light", "money", "kd", "asia"]},
+}
+
+
+def group_scores(parts: dict) -> dict:
+    out = {}
+    for g, meta in GROUPS.items():
+        ps = [parts[k] for k in meta["ids"] if k in parts]
+        out[g] = {"score": sum(ps), "label": label(sum(ps), len(meta["ids"])), "max": len(meta["ids"])}
+    return out
 
 
 def label(total: int, n: int) -> str:
@@ -543,17 +556,19 @@ def main(out_path: str) -> None:
                 v["stale"] = True
                 inds.append(v)
     inds.sort(key=lambda i: ORDER.index(i["id"]) if i["id"] in ORDER else 99)
-    total = sum(i["score"] for i in inds)
-    n = len(inds)
+    groups = group_scores({i["id"]: i["score"] for i in inds})
+    for g, meta in GROUPS.items():
+        groups[g].update(name=meta["name"], ids=meta["ids"])
     data = {
         "updated_at": datetime.now(TPE).isoformat(timespec="minutes"),
-        "total": {"score": total, "label": label(total, n), "max": n},
+        "groups": groups,
         "indicators": inds,
         "errors": errors,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"總分 {total:+d}（{label(total, n)}）")
+    for g in groups.values():
+        print(f"{g['name']}：{g['score']:+d}（{g['label']}）")
     for i in inds:
         print(f"  {i['name']}: {i['score']:+d} {i['value']} {i['reason']}")
     if len(errors) == len(jobs):

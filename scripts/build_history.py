@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_data import (CBC_FX, CBC_MS, FOREIGN_DAYS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
                         MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
                         load_state, monthly_kd, save_state, streak, taiex_ohlc, INCLUDE_MARGIN,
-                        above_ma, asia_score, asia_series)
+                        above_ma, asia_score, asia_series, GROUPS, group_scores)
 
 START = date(2024, 1, 1)
 TWSE_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={d}&response=json"
@@ -157,14 +157,14 @@ def main(out_path: str) -> None:
         if a and b:
             parts["asia"] = asia_score(a, b)
         parts = {k: v for k, v in parts.items() if v is not None}
-        total = sum(parts.values())
-        out.append({"d": d, "score": total, "n": len(parts), "taiex": idx[d], "parts": parts})
-    n = max(o["n"] for o in out)
-    for o in out:
-        o["label"] = label(o["score"], n)
-    Path(out_path).write_text(json.dumps({"start": START.isoformat(), "max": n, "days": out},
+        g = group_scores(parts)
+        out.append({"d": d, "taiex": idx[d], "parts": parts,
+                    "short": g["short"]["score"], "long": g["long"]["score"],
+                    "short_label": g["short"]["label"], "long_label": g["long"]["label"]})
+    mx = {k: len(v["ids"]) for k, v in GROUPS.items()}
+    Path(out_path).write_text(json.dumps({"start": START.isoformat(), "max": mx, "days": out},
                                          ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{len(out)} 天，{out[0]['d']} ~ {out[-1]['d']}，最新 {out[-1]['score']:+d}")
+    print(f"{len(out)} 天，{out[0]['d']} ~ {out[-1]['d']}，最新 短線 {out[-1]['short']:+d}／長線 {out[-1]['long']:+d}")
 
 
 if __name__ == "__main__":
