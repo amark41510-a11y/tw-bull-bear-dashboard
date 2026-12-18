@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股多空儀表板</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--card:#fff;--text:#191919;--text2:#666;--grid:#e6e6e6;--line:#257de0;
+ --bull:#d03535;--bear:#138a3a;--neutral:#777;
+ --l-red:#d93a3a;--l-yr:#ef8a2c;--l-green:#2e9e4f;--l-yb:#4fa8c9;--l-blue:#2f62c8}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--text:#efefef;--text2:#9c9c9c;--grid:#2c2c2c;--line:#338ced;
+ --bull:#eb6263;--bear:#2fb35a;--neutral:#9c9c9c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--text2);font-size:13px;margin-bottom:20px}
+.card{background:var(--card);border-radius:12px;padding:20px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.hero{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.hero .big{font-size:48px;font-weight:700;line-height:1}
+.hero .meta{color:var(--text2);font-size:14px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+.card h2{font-size:16px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+.val{font-size:32px;font-weight:700}
+.val small{font-size:14px;color:var(--text2);font-weight:400;margin-left:6px}
+.reason{color:var(--text2);font-size:13px;margin:4px 0 12px}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{fill:var(--text2);font-size:11px}
+.tip{position:fixed;pointer-events:none;background:var(--card);color:var(--text);border:1px solid var(--grid);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;white-space:nowrap}
+details{margin-top:8px;font-size:13px;color:var(--text2)}
+table{border-collapse:collapse;width:100%;margin-top:6px}
+td,th{padding:2px 6px;text-align:right;border-bottom:1px solid var(--grid)}
+th:first-child,td:first-child{text-align:left}
+.rules{font-size:13px;color:var(--text2)}
+.rules li{margin:2px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>台股多空儀表板</h1>
+  <div class="sub" id="updated">載入中…</div>
+
+  <section class="card hero" id="hero"></section>
+
+  <div class="grid2">
+    <section class="card" id="pmi"></section>
+    <section class="card" id="light"></section>
+  </div>
+
+  <section class="card rules">
+    <h2>判斷規則</h2>
+    <ul>
+      <li><b>台灣製造業 PMI</b>：高於 50 且較上月上升 +1；低於 50 且較上月下降 −1；其他 0。每月初公布。</li>
+      <li><b>景氣對策信號</b>（逆勢，藍燈買紅燈賣）：藍燈、黃藍燈 +1；綠燈 0；黃紅燈、紅燈 −1。每月下旬公布。</li>
+      <li><b>總體</b>：兩者相加，+2 多、+1 偏多、0 中性、−1 偏空、−2 空。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
+      <li>資料來源：國家發展委員會，經<a href="https://data.gov.tw/dataset/6099">政府資料開放平台</a>、<a href="https://data.gov.tw/dataset/6100">PMI 資料集</a>取得。本頁僅供參考，不構成投資建議。</li>
+    </ul>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const LIGHT_VAR={"紅":"--l-red","黃紅":"--l-yr","綠":"--l-green","黃藍":"--l-yb","藍":"--l-blue"};
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const tone=s=>s>0?"--bull":s<0?"--bear":"--neutral";
+const word=s=>s>0?"偏多":s<0?"偏空":"中性";
+const sign=n=>(n>0?"+":n<0?"−":"±")+Math.abs(n);
+const tip=document.getElementById("tip");
+function showTip(e,html){tip.innerHTML=html;tip.style.display="block";
+  const x=Math.min(e.clientX+12,innerWidth-tip.offsetWidth-8);tip.style.left=x+"px";tip.style.top=(e.clientY+12)+"px"}
+function hideTip(){tip.style.display="none"}
+const NS="http://www.w3.org/2000/svg";
+const el=(t,a,p)=>{const n=document.createElementNS(NS,t);for(const k in a)n.setAttribute(k,a[k]);p&&p.appendChild(n);return n};
+
+function chart(host,hist,{key,ymin,ymax,ref,refLabel,kind,fmt,colorOf,ticks}){
+  const W=420,H=180,L=32,R=8,T=10,B=22,iw=W-L-R,ih=H-T-B;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},host);
+  const band=kind!=="line";const x=i=>band?L+(i+0.5)*iw/hist.length:L+(hist.length===1?iw/2:i*iw/(hist.length-1));
+  const y=v=>T+ih-(v-ymin)/(ymax-ymin)*ih;
+  (ticks||[0,1,2,3,4,5].map(k=>ymin+(ymax-ymin)*k/5)).forEach(v=>{const yy=y(v);
+    el("line",{x1:L,x2:W-R,y1:yy,y2:yy,stroke:css("--grid"),"stroke-width":1},svg);
+    el("text",{x:L-6,y:yy+4,"text-anchor":"end"},svg).textContent=Math.round(v)});
+  if(ref!=null){el("line",{x1:L,x2:W-R,y1:y(ref),y2:y(ref),stroke:css("--text2"),"stroke-dasharray":"4 3","stroke-width":1},svg);
+    el("text",{x:W-R,y:y(ref)-4,"text-anchor":"end"},svg).textContent=refLabel}
+  hist.forEach((d,i)=>{if(i%6===0||i===hist.length-1)el("text",{x:x(i),y:H-6,"text-anchor":"middle"},svg).textContent=d.month.replace("-","/").slice(2)});
+  if(kind==="line"){
+    el("path",{d:hist.map((d,i)=>(i?"L":"M")+x(i)+","+y(d[key])).join(""),fill:"none",stroke:css("--line"),"stroke-width":2,"stroke-linejoin":"round"},svg);
+    const last=hist.length-1;el("circle",{cx:x(last),cy:y(hist[last][key]),r:4,fill:css("--line"),stroke:css("--card"),"stroke-width":2},svg);
+  }else{
+    const bw=Math.max(3,iw/hist.length-2);
+    hist.forEach((d,i)=>{const top=y(d[key]),base=y(ymin);
+      el("path",{d:`M${x(i)-bw/2},${base}V${top+3}q0,-3 3,-3h${bw-6}q3,0 3,3V${base}Z`,fill:css(colorOf(d))},svg)});
+  }
+  const cross=el("line",{y1:T,y2:T+ih,stroke:css("--text2"),"stroke-width":1,visibility:"hidden"},svg);
+  const hit=el("rect",{x:L,y:T,width:iw,height:ih,fill:"transparent"},svg);
+  hit.addEventListener("mousemove",e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
+    const i=Math.max(0,Math.min(hist.length-1,band?Math.floor((px-L)/iw*hist.length):Math.round((px-L)/iw*(hist.length-1))));
+    cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+    showTip(e,fmt(hist[i]))});
+  hit.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");hideTip()});
+}
+function table(host,hist,cols){
+  const det=document.createElement("details");det.innerHTML="<summary>查看數據表</summary>";
+  const t=document.createElement("table");
+  t.innerHTML="<tr>"+cols.map(c=>`<th>${c[0]}</th>`).join("")+"</tr>"+
+    hist.slice().reverse().map(d=>"<tr>"+cols.map(c=>`<td>${c[1](d)}</td>`).join("")+"</tr>").join("");
+  det.appendChild(t);host.appendChild(det)}
+function head(host,ind,valueHtml){
+  host.innerHTML=`<h2>${ind.name}<span class="pill" style="background:var(${tone(ind.score)})">${word(ind.score)} ${sign(ind.score)}</span></h2>
+  <div class="val">${valueHtml}</div><div class="reason">${ind.month.replace("-"," 年 ")} 月｜${ind.reason}</div>`}
+
+fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(D=>{
+  document.getElementById("updated").textContent="最後更新："+D.updated_at.replace("T"," ").slice(0,16)+"（台灣時間，每天 08:00 自動更新）";
+  const t=D.total,P=D.indicators.pmi,G=D.indicators.light;
+  document.getElementById("hero").innerHTML=`<div class="big" style="color:var(${tone(t.score)})">${t.label}</div>
+    <div><div><b>總分 ${sign(t.score)}</b>（範圍 −2 到 +2）</div>
+    <div class="meta">PMI ${word(P.score)}（${P.month}）＋ 景氣燈號 ${word(G.score)}（${G.month}）</div></div>`;
+  const ph=document.getElementById("pmi");
+  head(ph,P,`${P.value.toFixed(1)}<small>較上月 ${P.change>0?"+":""}${P.change.toFixed(1)}</small>`);
+  const pv=P.history.map(d=>d.value);
+  chart(ph,P.history,{key:"value",kind:"line",ref:50,refLabel:"榮枯線 50",
+    ymin:Math.floor(Math.min(40,...pv)/5)*5,ymax:Math.ceil(Math.max(60,...pv)/5)*5,
+    fmt:d=>`<b>${d.month}</b>　PMI ${d.value.toFixed(1)}`});
+  table(ph,P.history,[["月份",d=>d.month],["PMI",d=>d.value.toFixed(1)]]);
+  const gh=document.getElementById("light");
+  head(gh,G,`${G.value} 分<small>${G.light}燈｜較上月 ${G.change>0?"+":""}${G.change}</small>`);
+  chart(gh,G.history,{key:"score",kind:"bar",ymin:9,ymax:45,ref:null,ticks:[9,17,23,32,38,45],
+    colorOf:d=>LIGHT_VAR[d.light]||"--neutral",fmt:d=>`<b>${d.month}</b>　${d.score} 分｜${d.light}燈`});
+  table(gh,G.history,[["月份",d=>d.month],["分數",d=>d.score],["燈號",d=>d.light]]);
+}).catch(e=>{document.getElementById("updated").textContent="資料載入失敗："+e});
+</script>
+</body>
+</html>
