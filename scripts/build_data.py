@@ -7,7 +7,7 @@
 3. 新台幣匯率（USD/TWD）：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）-1
 4. 外資買賣超：近 5 個交易日累計買超超過 500 億 +1；累計賣超超過 500 億 -1；其他 0
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
-6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 30 日線（利差下降）+1；高於 30 日線（利差上升）-1
+6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
 9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 155% +1；高於 190% -1
 10. 日本日經 225 與韓國 KOSPI：兩者都高於 60 日線 +1；兩者都低於 60 日線 -1；其他 0
@@ -64,7 +64,7 @@ MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 FOREIGN_THRESHOLD = 500e8  # 500 億
 FOREIGN_DAYS = 5
 FX_MA = 20
-SPREAD_MA = 30
+SPREAD_MA = 20
 MARGIN_LOW, MARGIN_HIGH = 155, 190  # 2026-12-18 回測後由 140/175 調整
 INCLUDE_MARGIN = True
 
@@ -328,9 +328,9 @@ def credit_spread(sid: str, iid: str, name: str) -> dict:
     pts = [{"x": d, "y": v, "ma": round(ma(i), 3)} for i, (d, v) in enumerate(rows) if i >= SPREAD_MA - 1][-120:]
     cur, m10 = vals[-1], ma(len(vals) - 1)
     if cur < m10:
-        s, reason = 1, "低於 30 日線，利差下降"
+        s, reason = 1, "低於 20 日線，利差下降"
     elif cur > m10:
-        s, reason = -1, "高於 30 日線，利差上升"
+        s, reason = -1, "高於 20 日線，利差上升"
     else:
         s, reason = 0, "等於 20 日線"
     return {

@@ -2,7 +2,7 @@ name: 每日更新多空資料
 
 on:
   schedule:
-    - cron: "0 0 * * *"   # UTC 00:00 = 台灣時間 08:00（GitHub 排程可能延遲數分鐘）
+    - cron: "0 23 * * *"   # UTC 23:00 = 台灣時間 07:00（GitHub 排程可能延遲數分鐘）
   workflow_dispatch:
 
 permissions:
