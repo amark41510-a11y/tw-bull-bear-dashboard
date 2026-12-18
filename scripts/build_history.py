@@ -21,7 +21,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_data import (CBC_FX, CBC_MS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
+from build_data import (CBC_FX, CBC_MS, FOREIGN_DAYS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
                         MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
                         load_state, monthly_kd, save_state, streak, taiex_ohlc, INCLUDE_MARGIN,
                         above_ma, asia_score, asia_series)
@@ -141,8 +141,8 @@ def main(out_path: str) -> None:
         parts["money"] = streak(mo_v[:k], 2) if k >= 3 else None
         parts["fx"] = ma_score(fx_d, fx_v, d, strict=False, w=FX_MA)
         k = bisect.bisect_right(fl_d, d)
-        if k >= 10:
-            s10 = sum(fl_v[k - 10:k])
+        if k >= FOREIGN_DAYS:
+            s10 = sum(fl_v[k - FOREIGN_DAYS:k])
             parts["foreign"] = 1 if s10 > FOREIGN_THRESHOLD else -1 if s10 < -FOREIGN_THRESHOLD else 0
         for iid, rows in spreads.items():
             parts[iid] = ma_score([r[0] for r in rows], [r[1] for r in rows], d, strict=True, w=SPREAD_MA)

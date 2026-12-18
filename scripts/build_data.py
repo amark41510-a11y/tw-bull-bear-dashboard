@@ -5,7 +5,7 @@
 1. 台灣製造業 PMI 新訂單指數：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
 2. 景氣對策信號：最近兩個月都是藍燈 +1；目前紅燈且紅燈已連續超過 3 個月 -1；其他 0
 3. 新台幣匯率（USD/TWD）：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）-1
-4. 外資買賣超：近 10 個交易日累計買超超過 1,000 億 +1；累計賣超超過 1,000 億 -1；其他 0
+4. 外資買賣超：近 5 個交易日累計買超超過 500 億 +1；累計賣超超過 500 億 -1；其他 0
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
 6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
@@ -61,7 +61,8 @@ TWSE_BFI = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={d}&resp
 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
           "august", "september", "october", "november", "december"]
-FOREIGN_THRESHOLD = 1000e8  # 1,000 億
+FOREIGN_THRESHOLD = 500e8  # 500 億
+FOREIGN_DAYS = 5
 FX_MA = 20
 SPREAD_MA = 20
 MARGIN_LOW, MARGIN_HIGH = 155, 190  # 2026-12-18 回測後由 140/175 調整
@@ -264,19 +265,19 @@ def foreign_flow() -> dict:
     save_state("foreign_flow.json", hist)
     days = sorted(hist)
     nets = [hist[k] for k in days]
-    pts = [{"x": k, "y": round(sum(nets[i - 9:i + 1]) / 1e8, 1), "day": round(hist[k] / 1e8, 1)}
-           for i, k in enumerate(days) if i >= 9][-40:]
-    total10 = sum(nets[-10:])
+    pts = [{"x": k, "y": round(sum(nets[i - FOREIGN_DAYS + 1:i + 1]) / 1e8, 1), "day": round(hist[k] / 1e8, 1)}
+           for i, k in enumerate(days) if i >= FOREIGN_DAYS - 1][-40:]
+    total10 = sum(nets[-FOREIGN_DAYS:])
     if total10 > FOREIGN_THRESHOLD:
-        s, reason = 1, "近 10 日累計買超超過 1,000 億"
+        s, reason = 1, "近 5 日累計買超超過 500 億"
     elif total10 < -FOREIGN_THRESHOLD:
-        s, reason = -1, "近 10 日累計賣超超過 1,000 億"
+        s, reason = -1, "近 5 日累計賣超超過 500 億"
     else:
-        s, reason = 0, "近 10 日累計買賣超未超過 ±1,000 億"
+        s, reason = 0, "近 5 日累計買賣超未超過 ±500 億"
     return {
         "id": "foreign", "name": "外資買賣超（上市）", "period": days[-1], "score": s, "reason": reason,
-        "value": f"{total10 / 1e8:+,.0f} 億", "sub": f"近 10 日累計｜最新一日 {nets[-1] / 1e8:+,.1f} 億",
-        "chart": {"kind": "bar_pm", "unit": "億", "refs": [{"v": 1000, "label": "+1,000 億"}, {"v": -1000, "label": "−1,000 億"}],
+        "value": f"{total10 / 1e8:+,.0f} 億", "sub": f"近 5 日累計｜最新一日 {nets[-1] / 1e8:+,.1f} 億",
+        "chart": {"kind": "bar_pm", "unit": "億", "refs": [{"v": 500, "label": "+500 億"}, {"v": -500, "label": "−500 億"}],
                   "points": pts},
         "freq": "每個交易日",
     }

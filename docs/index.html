@@ -66,7 +66,7 @@ th:first-child,td:first-child{text-align:left}
       <li><b>PMI 新訂單指數</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
       <li><b>景氣對策信號</b>：連續兩個月藍燈 +1；目前紅燈且已連續超過 3 個月 −1。</li>
       <li><b>新台幣匯率（USD/TWD）</b>：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）−1。</li>
-      <li><b>外資買賣超</b>：近 10 個交易日累計買超超過 1,000 億 +1；賣超超過 1,000 億 −1。</li>
+      <li><b>外資買賣超</b>：近 5 個交易日累計買超超過 500 億 +1；賣超超過 500 億 −1。</li>
       <li><b>M1B 年增率 − M2 年增率</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
       <li><b>美國 BBB／CCC 級信用利差</b>（ICE BofA 選擇權調整利差）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）−1。</li>
       <li><b>加權指數月 KD</b>（9,3,3）：月 K 值小於 20，或月 K 值大於月 D 值 +1；月 K 值小於月 D 值 −1。本月 K 棒用到當天為止的資料。</li>
@@ -134,14 +134,14 @@ function tipText(p,c){
   let t=`<b>${p.x}</b>　${p.y}${c.unit?(c.unit==="%"?"%":" "+c.unit):""}`;
   if(p.light)t+=` 分｜${p.light}燈`;
   if(p.ma!=null)t+=`｜${c.ma_label||"均線"} ${p.ma}`;
-  if(p.day!=null)t=`<b>${p.x}</b>　近 10 日累計 ${p.y} 億｜當日 ${p.day} 億`;
+  if(p.day!=null)t=`<b>${p.x}</b>　近 5 日累計 ${p.y} 億｜當日 ${p.day} 億`;
   if(p.m1b!=null)t+=`｜M1B ${p.m1b}%、M2 ${p.m2}%`;
   return t}
 function table(host,pts,c){
   const cols=[["期間",p=>p.x],["數值",p=>p.y]];
   if(pts[0].light)cols.push(["燈號",p=>p.light]);
   if(pts[0].ma!=null)cols.push([c.ma_label||"均線",p=>p.ma]);
-  if(pts[0].day!=null){cols[1][0]="10 日累計（億）";cols.push(["當日（億）",p=>p.day])}
+  if(pts[0].day!=null){cols[1][0]="5 日累計（億）";cols.push(["當日（億）",p=>p.day])}
   if(pts[0].m1b!=null)cols.push(["M1B",p=>p.m1b],["M2",p=>p.m2]);
   const det=document.createElement("details");det.innerHTML="<summary>查看數據表</summary>";
   const t=document.createElement("table");
