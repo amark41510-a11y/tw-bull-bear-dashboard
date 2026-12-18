@@ -34,6 +34,10 @@ table{border-collapse:collapse;width:100%;margin-top:6px}
 td,th{padding:2px 6px;text-align:right;border-bottom:1px solid var(--grid)}
 th:first-child,td:first-child{text-align:left}
 .rules{font-size:13px;color:var(--text2)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
+.toolbar button{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--grid);background:var(--card);color:var(--text);cursor:pointer}
+.toolbar button.on{background:var(--text);color:var(--card);border-color:var(--text)}
+.toolbar .meta{font-size:12px;color:var(--text2)}
 .rules li{margin:2px 0}
 </style>
 </head>
@@ -47,7 +51,11 @@ th:first-child,td:first-child{text-align:left}
   <section class="card" id="histcard">
     <h2>歷史多空分數（2024 年起）</h2>
     <div class="reason">上：加權指數收盤；下：每日多空總分（紅色偏多、綠色偏空）。月資料以預估公布日之後才計入，避免事後諸葛。</div>
+    <div class="toolbar"><div id="histbtns">
+      <button data-r="3d">近 3 日</button><button data-r="10d">近 10 日</button><button data-r="30d">近 30 日</button><button data-r="6m">近 6 個月</button><button data-r="all">全部</button>
+    </div><button id="histreset" style="display:none">↺ 還原</button><span id="histrange" class="meta"></span></div>
     <div id="hist"></div>
+    <div class="reason" style="margin-top:6px">在圖上按住滑鼠左右拖曳可以放大選取的區間，按兩下或按「還原」回到原本的範圍。</div>
   </section>
 
   <div class="grid2" id="cards"></div>
@@ -63,8 +71,8 @@ th:first-child,td:first-child{text-align:left}
       <li><b>美國 BBB／CCC 級信用利差</b>（ICE BofA 選擇權調整利差）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）−1。</li>
       <li><b>加權指數月 KD</b>（9,3,3）：月 K 值小於 20，或月 K 值大於月 D 值 +1；月 K 值小於月 D 值 −1。本月 K 棒用到當天為止的資料。</li>
       <li><b>日經 225 與韓國 KOSPI</b>：兩者都高於 60 日線 +1；兩者都低於 60 日線 −1。</li>
-      <li><b>上市融資維持率</b>（融資餘額市值 ÷ 融資金額，自行估算）：低於 140% +1；高於 175% −1。</li>
-      <li>其餘情況皆為 0 分。<b>總分</b> −10 到 +10：+5 以上「多」、+1~+4「偏多」、0「中性」、−1~−4「偏空」、−5 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
+      <li><b>上市融資維持率</b>（融資餘額市值 ÷ 融資金額，自行估算）：低於 140% +1；高於 175% −1。<i>（驗證中，暫不計分）</i></li>
+      <li>其餘情況皆為 0 分。<b>總分</b> −9 到 +9：+5 以上「多」、+1~+4「偏多」、0「中性」、−1~−4「偏空」、−5 以下「空」。紅色代表偏多、綠色代表偏空（台股慣例）。</li>
       <li>資料來源：國家發展委員會、中華經濟研究院、中央銀行、臺灣證券交易所、聖路易聯準銀行 FRED。本頁僅供參考，不構成投資建議。</li>
     </ul>
   </section>
@@ -141,34 +149,64 @@ function table(host,pts,c){
     pts.slice().reverse().map(p=>"<tr>"+cols.map(c=>`<td>${c[1](p)}</td>`).join("")+"</tr>").join("");
   det.appendChild(t);host.appendChild(det)}
 
-function histChart(host,H){
-  const D=H.days,n=D.length,W=900,L=48,R=10,T1=10,H1=200,G=16,H2=130,B=24,Ht=T1+H1+G+H2+B,iw=W-L-R;
-  const svg=el("svg",{viewBox:`0 0 ${W} ${Ht}`,role:"img"},host);
+function histChart(host,H,D){
+  host.innerHTML="";
+  const n=D.length,W=900,L=48,R=10,T1=10,H1=200,G=16,H2=130,B=24,Ht=T1+H1+G+H2+B,iw=W-L-R;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${Ht}`,role:"img",style:"touch-action:none;cursor:crosshair"},host);
   const x=i=>L+(i+0.5)*iw/n;
-  const tv=D.map(d=>d.taiex),tmin=Math.min(...tv)*0.97,tmax=Math.max(...tv)*1.02;
+  const tv=D.map(d=>d.taiex);let tmin=Math.min(...tv),tmax=Math.max(...tv);const pad=(tmax-tmin)*0.08||tmax*0.01;tmin-=pad;tmax+=pad;
   const y1=v=>T1+H1-(v-tmin)/(tmax-tmin)*H1;
   const M=H.max,y2=v=>T1+H1+G+H2/2-v/M*(H2/2);
   for(let k=0;k<=4;k++){const v=tmin+(tmax-tmin)*k/4;el("line",{x1:L,x2:W-R,y1:y1(v),y2:y1(v),stroke:css("--grid")},svg);
     el("text",{x:L-6,y:y1(v)+4,"text-anchor":"end"},svg).textContent=Math.round(v).toLocaleString()}
-  [-M,-M/2,0,M/2,M].forEach(v=>{el("line",{x1:L,x2:W-R,y1:y2(v),y2:y2(v),stroke:css(v===0?"--text2":"--grid")},svg);
+  const half=Math.ceil(M/2);
+  [-M,-half,0,half,M].forEach(v=>{el("line",{x1:L,x2:W-R,y1:y2(v),y2:y2(v),stroke:css(v===0?"--text2":"--grid")},svg);
     el("text",{x:L-6,y:y2(v)+4,"text-anchor":"end"},svg).textContent=(v>0?"+":"")+v});
-  el("path",{d:D.map((d,i)=>(i?"L":"M")+x(i)+","+y1(d.taiex)).join(""),fill:"none",stroke:css("--line"),"stroke-width":1.5},svg);
-  const bw=Math.max(0.6,iw/n-0.4),bull=css("--bull"),bear=css("--bear");
+  el("path",{d:D.map((d,i)=>(i?"L":"M")+x(i)+","+y1(d.taiex)).join(""),fill:"none",stroke:css("--line"),"stroke-width":n<40?2:1.5},svg);
+  if(n<=30)D.forEach((d,i)=>el("circle",{cx:x(i),cy:y1(d.taiex),r:3,fill:css("--line")},svg));
+  const bw=Math.min(36,Math.max(0.6,iw/n*(n<=60?0.7:1)-0.4)),bull=css("--bull"),bear=css("--bear");
   D.forEach((d,i)=>{if(!d.score)return;const a=y2(0),b=y2(d.score);
-    el("rect",{x:x(i)-bw/2,y:Math.min(a,b),width:bw,height:Math.abs(a-b),fill:d.score>0?bull:bear},svg)});
-  let last="";D.forEach((d,i)=>{const ym=d.d.slice(0,7);if(ym!==last&&/-(01|07)$/.test(ym)){
-    el("text",{x:x(i),y:Ht-6,"text-anchor":"middle"},svg).textContent=ym.replace("-","/");}last=ym});
+    el("rect",{x:x(i)-bw/2,y:Math.min(a,b),width:bw,height:Math.abs(a-b),rx:n<=60?2:0,fill:d.score>0?bull:bear},svg);
+    if(n<=30)el("text",{x:x(i),y:d.score>0?b-4:b+12,"text-anchor":"middle"},svg).textContent=sign(d.score)});
+  // x 軸標籤：依顯示天數決定密度
+  const lab=[];
+  if(n<=12)D.forEach((d,i)=>lab.push([i,d.d.slice(5).replace("-","/")]));
+  else if(n<=70){const st=Math.ceil(n/8);D.forEach((d,i)=>{if(i%st===0)lab.push([i,d.d.slice(5).replace("-","/")])})}
+  else{let last="";const every=n>300?6:n>130?2:1;let c=0;
+    D.forEach((d,i)=>{const ym=d.d.slice(0,7);if(ym!==last){if(c%every===0)lab.push([i,ym.replace("-","/")]);c++}last=ym})}
+  lab.forEach(([i,t])=>el("text",{x:x(i),y:Ht-6,"text-anchor":"middle"},svg).textContent=t);
   const cross=el("line",{y1:T1,y2:T1+H1+G+H2,stroke:css("--text2"),visibility:"hidden"},svg);
+  const sel=el("rect",{y:T1,height:H1+G+H2,fill:css("--line"),opacity:0.15,visibility:"hidden"},svg);
   const hit=el("rect",{x:L,y:T1,width:iw,height:H1+G+H2,fill:"transparent"},svg);
-  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",aaa:"AAA",bbb:"BBB",ccc:"CCC"};
-  hit.addEventListener("mousemove",e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
-    const i=Math.max(0,Math.min(n-1,Math.floor((px-L)/iw*n))),d=D[i];
+  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",aaa:"AAA",bbb:"BBB",ccc:"CCC",kd:"月KD",margin:"融資維持率",asia:"日韓"};
+  const idxAt=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;return Math.max(0,Math.min(n-1,Math.floor((px-L)/iw*n)))};
+  let drag=null;
+  hit.addEventListener("pointerdown",e=>{drag=idxAt(e);hit.setPointerCapture(e.pointerId)});
+  hit.addEventListener("pointermove",e=>{const i=idxAt(e),d=D[i];
     cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+    if(drag!=null){const a=Math.min(drag,i),b=Math.max(drag,i);sel.setAttribute("x",x(a)-iw/n/2);sel.setAttribute("width",(b-a+1)*iw/n);sel.setAttribute("visibility","visible")}
     showTip(e,`<b>${d.d}</b>　加權指數 ${d.taiex.toLocaleString()}<br>總分 ${sign(d.score)}（${d.label}）<br>`+
       Object.entries(d.parts).map(([k,v])=>`${NAMES[k]||k} ${sign(v)}`).join("、"))});
-  hit.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");hideTip()});
+  hit.addEventListener("pointerup",e=>{if(drag==null)return;const i=idxAt(e),a=Math.min(drag,i),b=Math.max(drag,i);drag=null;
+    sel.setAttribute("visibility","hidden");if(b-a>=2){hideTip();HZ.zoom(D.slice(a,b+1))}});
+  hit.addEventListener("pointerleave",()=>{if(drag==null){cross.setAttribute("visibility","hidden");hideTip()}});
+  hit.addEventListener("dblclick",()=>HZ.reset());
 }
-fetch("history.json",{cache:"no-store"}).then(r=>r.json()).then(H=>histChart(document.getElementById("hist"),H))
+const HZ={H:null,range:"all",
+  slice(){const D=this.H.days,m={"3d":3,"10d":10,"30d":30};
+    if(m[this.range])return D.slice(-m[this.range]);
+    if(this.range==="6m"){const c=new Date(D[D.length-1].d);c.setMonth(c.getMonth()-6);const s=c.toISOString().slice(0,10);return D.filter(d=>d.d>=s)}
+    return D},
+  draw(D){histChart(document.getElementById("hist"),this.H,D);
+    document.getElementById("histrange").textContent=`${D[0].d} ～ ${D[D.length-1].d}（${D.length} 個交易日）`},
+  set(r){this.range=r;document.querySelectorAll("#histbtns button").forEach(b=>b.classList.toggle("on",b.dataset.r===r));
+    document.getElementById("histreset").style.display="none";this.draw(this.slice())},
+  zoom(D){document.querySelectorAll("#histbtns button").forEach(b=>b.classList.remove("on"));
+    document.getElementById("histreset").style.display="";this.draw(D)},
+  reset(){this.set(this.range)}};
+document.querySelectorAll("#histbtns button").forEach(b=>b.addEventListener("click",()=>HZ.set(b.dataset.r)));
+document.getElementById("histreset").addEventListener("click",()=>HZ.reset());
+fetch("history.json",{cache:"no-store"}).then(r=>r.json()).then(H=>{HZ.H=H;const h=location.hash.slice(1);HZ.set(["3d","10d","30d","6m","all"].includes(h)?h:"all")})
   .catch(()=>{document.getElementById("histcard").style.display="none"});
 
 fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(D=>{

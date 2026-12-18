@@ -65,6 +65,7 @@ FOREIGN_THRESHOLD = 1000e8  # 1,000 億
 FX_MA = 20
 SPREAD_MA = 20
 MARGIN_LOW, MARGIN_HIGH = 140, 175
+INCLUDE_MARGIN = False  # 使用者要求：融資維持率等歷史回補與驗證後再納入計分
 
 
 def fetch(url: str, ua: dict | None = None, tries: int = 3) -> bytes:
@@ -522,7 +523,9 @@ def main(out_path: str) -> None:
     inds, errors = [], []
     jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
     jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
-    jobs += [("kd", taiex_kd), ("margin", margin_ratio), ("asia", asia_markets)]
+    jobs += [("kd", taiex_kd), ("asia", asia_markets)]
+    if INCLUDE_MARGIN:
+        jobs.append(("margin", margin_ratio))
     for jname, fn in jobs:
         try:
             inds.append(fn())
@@ -535,7 +538,7 @@ def main(out_path: str) -> None:
         old = {i["id"]: i for i in json.loads(out.read_text(encoding="utf-8")).get("indicators", [])}
         have = {i["id"] for i in inds}
         for k, v in old.items():
-            if k not in have and k in ORDER:
+            if k not in have and k in ORDER and (k != "margin" or INCLUDE_MARGIN):
                 v["stale"] = True
                 inds.append(v)
     inds.sort(key=lambda i: ORDER.index(i["id"]) if i["id"] in ORDER else 99)
