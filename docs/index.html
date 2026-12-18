@@ -44,6 +44,12 @@ th:first-child,td:first-child{text-align:left}
 
   <section class="card hero" id="hero"></section>
 
+  <section class="card" id="histcard">
+    <h2>歷史多空分數（2024 年起）</h2>
+    <div class="reason">上：加權指數收盤；下：每日多空總分（紅色偏多、綠色偏空）。月資料以預估公布日之後才計入，避免事後諸葛。</div>
+    <div id="hist"></div>
+  </section>
+
   <div class="grid2" id="cards"></div>
 
   <section class="card rules">
@@ -131,6 +137,36 @@ function table(host,pts,c){
   t.innerHTML="<tr>"+cols.map(c=>`<th>${c[0]}</th>`).join("")+"</tr>"+
     pts.slice().reverse().map(p=>"<tr>"+cols.map(c=>`<td>${c[1](p)}</td>`).join("")+"</tr>").join("");
   det.appendChild(t);host.appendChild(det)}
+
+function histChart(host,H){
+  const D=H.days,n=D.length,W=900,L=48,R=10,T1=10,H1=200,G=16,H2=130,B=24,Ht=T1+H1+G+H2+B,iw=W-L-R;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${Ht}`,role:"img"},host);
+  const x=i=>L+(i+0.5)*iw/n;
+  const tv=D.map(d=>d.taiex),tmin=Math.min(...tv)*0.97,tmax=Math.max(...tv)*1.02;
+  const y1=v=>T1+H1-(v-tmin)/(tmax-tmin)*H1;
+  const M=H.max,y2=v=>T1+H1+G+H2/2-v/M*(H2/2);
+  for(let k=0;k<=4;k++){const v=tmin+(tmax-tmin)*k/4;el("line",{x1:L,x2:W-R,y1:y1(v),y2:y1(v),stroke:css("--grid")},svg);
+    el("text",{x:L-6,y:y1(v)+4,"text-anchor":"end"},svg).textContent=Math.round(v).toLocaleString()}
+  [-M,-M/2,0,M/2,M].forEach(v=>{el("line",{x1:L,x2:W-R,y1:y2(v),y2:y2(v),stroke:css(v===0?"--text2":"--grid")},svg);
+    el("text",{x:L-6,y:y2(v)+4,"text-anchor":"end"},svg).textContent=(v>0?"+":"")+v});
+  el("path",{d:D.map((d,i)=>(i?"L":"M")+x(i)+","+y1(d.taiex)).join(""),fill:"none",stroke:css("--line"),"stroke-width":1.5},svg);
+  const bw=Math.max(0.6,iw/n-0.4),bull=css("--bull"),bear=css("--bear");
+  D.forEach((d,i)=>{if(!d.score)return;const a=y2(0),b=y2(d.score);
+    el("rect",{x:x(i)-bw/2,y:Math.min(a,b),width:bw,height:Math.abs(a-b),fill:d.score>0?bull:bear},svg)});
+  let last="";D.forEach((d,i)=>{const ym=d.d.slice(0,7);if(ym!==last&&/-(01|07)$/.test(ym)){
+    el("text",{x:x(i),y:Ht-6,"text-anchor":"middle"},svg).textContent=ym.replace("-","/");}last=ym});
+  const cross=el("line",{y1:T1,y2:T1+H1+G+H2,stroke:css("--text2"),visibility:"hidden"},svg);
+  const hit=el("rect",{x:L,y:T1,width:iw,height:H1+G+H2,fill:"transparent"},svg);
+  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",aaa:"AAA",bbb:"BBB",ccc:"CCC"};
+  hit.addEventListener("mousemove",e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
+    const i=Math.max(0,Math.min(n-1,Math.floor((px-L)/iw*n))),d=D[i];
+    cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+    showTip(e,`<b>${d.d}</b>　加權指數 ${d.taiex.toLocaleString()}<br>總分 ${sign(d.score)}（${d.label}）<br>`+
+      Object.entries(d.parts).map(([k,v])=>`${NAMES[k]||k} ${sign(v)}`).join("、"))});
+  hit.addEventListener("mouseleave",()=>{cross.setAttribute("visibility","hidden");hideTip()});
+}
+fetch("history.json",{cache:"no-store"}).then(r=>r.json()).then(H=>histChart(document.getElementById("hist"),H))
+  .catch(()=>{document.getElementById("histcard").style.display="none"});
 
 fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(D=>{
   document.getElementById("updated").textContent="最後更新："+D.updated_at.replace("T"," ").slice(0,16)+"（台灣時間，每天 08:00 自動更新）";

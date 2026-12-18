@@ -20,11 +20,13 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - name: 抓取資料並計算多空
         run: python scripts/build_data.py docs/data.json
+      - name: 更新歷史分數
+        run: python scripts/build_history.py docs/history.json
       - name: 提交更新
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data.json data/
+          git add docs/data.json docs/history.json data/
           git diff --cached --quiet || git commit -m "每日資料更新 $(TZ=Asia/Taipei date +%F)"
           git pull --rebase origin main
           git push
