@@ -1,8 +1,11 @@
-name: 回補外資歷史資料（手動）
+name: 回補歷史資料（手動）
 
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: "foreign 或 margin"
+        default: "foreign"
       start:
         description: "起始日期 YYYY-MM-DD"
         default: "2017-12-01"
@@ -23,13 +26,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: 回補
-        run: python scripts/backfill_foreign.py "${{ inputs.start }}" "${{ inputs.end }}"
+        run: python scripts/backfill_${{ inputs.kind }}.py "${{ inputs.start }}" "${{ inputs.end }}"
       - name: 提交
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/foreign_flow.json
+          git add data/
           git diff --cached --quiet && exit 0
-          git commit -m "回補外資歷史資料 ${{ inputs.start }} ~ ${{ inputs.end }}"
+          git commit -m "回補 ${{ inputs.kind }} 歷史資料 ${{ inputs.start }} ~ ${{ inputs.end }}"
           git pull --rebase origin main
           git push
