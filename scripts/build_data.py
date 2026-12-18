@@ -4,10 +4,13 @@
 規則（2026-12-18 由使用者訂定）：
 1. 台灣製造業 PMI 新訂單指數：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
 2. 景氣對策信號：最近兩個月都是藍燈 +1；目前紅燈且紅燈已連續超過 3 個月 -1；其他 0
-3. 新台幣匯率（USD/TWD）：最新收盤低於 10 日均線（台幣升值）+1；高於 10 日均線（台幣貶值）-1
-4. 外資買賣超：近 10 個交易日累計買超超過 500 億 +1；累計賣超超過 500 億 -1；其他 0
+3. 新台幣匯率（USD/TWD）：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）-1
+4. 外資買賣超：近 10 個交易日累計買超超過 1,000 億 +1；累計賣超超過 1,000 億 -1；其他 0
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
-6-8. 美國 AAA／BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）-1
+6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
+8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
+9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 140% +1；高於 175% -1
+（2026-12-18 依兩年回測調整：匯率、利差改 20 日線，外資門檻改 1,000 億，拿掉 AAA 利差）
 總分 -N ~ +N（N = 指標數）：>= ceil(N/2) 多、正分 偏多、0 中性、負分 偏空、<= -ceil(N/2) 空
 
 資料來源：
@@ -16,7 +19,8 @@
 - 中央銀行 新臺幣對美元收盤匯率 https://data.gov.tw/dataset/7232
 - 中央銀行 貨幣總計數（日平均） https://data.gov.tw/dataset/6024
 - 臺灣證券交易所 三大法人買賣金額統計表 BFI82U
-- FRED（聖路易聯準銀行）ICE BofA 信用利差：BAMLC0A1CAAA、BAMLC0A4CBBB、BAMLH0A3HYC
+- FRED（聖路易聯準銀行）ICE BofA 信用利差：BAMLC0A4CBBB、BAMLH0A3HYC
+- 臺灣證券交易所 加權指數歷史 MI_5MINS_HIST、融資融券 MI_MARGN、每日收盤 MI_INDEX
 """
 import csv
 import io
@@ -46,11 +50,17 @@ PMI_PDF = "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/ta
 CBC_FX = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("外匯局") + "/FTDOpenData015.csv"
 CBC_MS = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("經研處") + "/EF15M01.csv"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start}"
+TWSE_OHLC = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={d}&response=json"
+TWSE_MARGIN = "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json"
+TWSE_CLOSE = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json"
 TWSE_BFI = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={d}&response=json"
 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
           "august", "september", "october", "november", "december"]
-FOREIGN_THRESHOLD = 500e8  # 500 億
+FOREIGN_THRESHOLD = 1000e8  # 1,000 億
+FX_MA = 20
+SPREAD_MA = 20
+MARGIN_LOW, MARGIN_HIGH = 140, 175
 
 
 def fetch(url: str, ua: dict | None = None, tries: int = 3) -> bytes:
@@ -206,20 +216,20 @@ def fx_rate() -> dict:
             except ValueError:
                 pass
     vals = [v for _, v in rows]
-    ma = lambda i: sum(vals[i - 9:i + 1]) / 10
+    ma = lambda i: sum(vals[i - FX_MA + 1:i + 1]) / FX_MA
     pts = [{"x": f"{d[:4]}-{d[4:6]}-{d[6:]}", "y": v, "ma": round(ma(i), 3)}
-           for i, (d, v) in enumerate(rows) if i >= 9][-120:]
+           for i, (d, v) in enumerate(rows) if i >= FX_MA - 1][-120:]
     cur, m10 = vals[-1], ma(len(vals) - 1)
     if cur < m10:
-        s, reason = 1, "低於 10 日均線，台幣偏升值"
+        s, reason = 1, "低於 20 日均線，台幣偏升值"
     elif cur > m10:
-        s, reason = -1, "高於 10 日均線，台幣偏貶值"
+        s, reason = -1, "高於 20 日均線，台幣偏貶值"
     else:
-        s, reason = 0, "等於 10 日均線"
+        s, reason = 0, "等於 20 日均線"
     return {
         "id": "fx", "name": "新台幣匯率（USD/TWD）", "period": pts[-1]["x"], "score": s, "reason": reason,
-        "value": f"{cur:.3f}", "sub": f"10 日均線 {m10:.3f}",
-        "chart": {"kind": "line", "fmt": ".3f", "ma_label": "10 日線", "points": pts},
+        "value": f"{cur:.3f}", "sub": f"20 日均線 {m10:.3f}",
+        "chart": {"kind": "line", "fmt": ".3f", "ma_label": "20 日線", "points": pts},
         "freq": "每個營業日",
     }
 
@@ -253,15 +263,15 @@ def foreign_flow() -> dict:
            for i, k in enumerate(days) if i >= 9][-40:]
     total10 = sum(nets[-10:])
     if total10 > FOREIGN_THRESHOLD:
-        s, reason = 1, "近 10 日累計買超超過 500 億"
+        s, reason = 1, "近 10 日累計買超超過 1,000 億"
     elif total10 < -FOREIGN_THRESHOLD:
-        s, reason = -1, "近 10 日累計賣超超過 500 億"
+        s, reason = -1, "近 10 日累計賣超超過 1,000 億"
     else:
-        s, reason = 0, "近 10 日累計買賣超未超過 ±500 億"
+        s, reason = 0, "近 10 日累計買賣超未超過 ±1,000 億"
     return {
         "id": "foreign", "name": "外資買賣超（上市）", "period": days[-1], "score": s, "reason": reason,
         "value": f"{total10 / 1e8:+,.0f} 億", "sub": f"近 10 日累計｜最新一日 {nets[-1] / 1e8:+,.1f} 億",
-        "chart": {"kind": "bar_pm", "unit": "億", "refs": [{"v": 500, "label": "+500 億"}, {"v": -500, "label": "−500 億"}],
+        "chart": {"kind": "bar_pm", "unit": "億", "refs": [{"v": 1000, "label": "+1,000 億"}, {"v": -1000, "label": "−1,000 億"}],
                   "points": pts},
         "freq": "每個交易日",
     }
@@ -295,8 +305,7 @@ def money_gap() -> dict:
 
 
 # ---------- 6-8. 美國信用利差 ----------
-SPREADS = [("BAMLC0A1CAAA", "aaa", "美國 AAA 級信用利差"),
-           ("BAMLC0A4CBBB", "bbb", "美國 BBB 級信用利差"),
+SPREADS = [("BAMLC0A4CBBB", "bbb", "美國 BBB 級信用利差"),
            ("BAMLH0A3HYC", "ccc", "美國 CCC 級信用利差")]
 
 
@@ -309,21 +318,139 @@ def credit_spread(sid: str, iid: str, name: str) -> dict:
         except (ValueError, IndexError):
             continue  # 表頭或缺值（"."）
     vals = [v for _, v in rows]
-    ma = lambda i: sum(vals[i - 9:i + 1]) / 10
-    pts = [{"x": d, "y": v, "ma": round(ma(i), 3)} for i, (d, v) in enumerate(rows) if i >= 9][-120:]
+    ma = lambda i: sum(vals[i - SPREAD_MA + 1:i + 1]) / SPREAD_MA
+    pts = [{"x": d, "y": v, "ma": round(ma(i), 3)} for i, (d, v) in enumerate(rows) if i >= SPREAD_MA - 1][-120:]
     cur, m10 = vals[-1], ma(len(vals) - 1)
     if cur < m10:
-        s, reason = 1, "低於 10 日線，利差下降"
+        s, reason = 1, "低於 20 日線，利差下降"
     elif cur > m10:
-        s, reason = -1, "高於 10 日線，利差上升"
+        s, reason = -1, "高於 20 日線，利差上升"
     else:
-        s, reason = 0, "等於 10 日線"
+        s, reason = 0, "等於 20 日線"
     return {
         "id": iid, "name": name, "period": rows[-1][0], "score": s, "reason": reason,
-        "value": f"{cur:.2f}%", "sub": f"10 日線 {m10:.3f}%",
-        "chart": {"kind": "line", "ma_label": "10 日線", "unit": "%", "points": pts},
+        "value": f"{cur:.2f}%", "sub": f"20 日線 {m10:.3f}%",
+        "chart": {"kind": "line", "ma_label": "20 日線", "unit": "%", "points": pts},
         "freq": "美國每個營業日（FRED 約延遲 1–2 天）",
     }
+
+
+# ---------- 8. 加權指數月 KD ----------
+KD_START = (2015, 1)
+
+
+def taiex_ohlc() -> dict:
+    """日 OHLC 快取在 data/taiex_ohlc.json；每次重抓最近兩個月。"""
+    cache = load_state("taiex_ohlc.json")
+    today = datetime.now(TPE).date()
+    recent = {(today.year, today.month), ((today.replace(day=1) - timedelta(days=1)).year,
+                                         (today.replace(day=1) - timedelta(days=1)).month)}
+    y, m = KD_START
+    while (y, m) <= (today.year, today.month):
+        if (y, m) in recent or not any(k.startswith(f"{y}-{m:02d}") for k in cache):
+            j = json.loads(fetch(TWSE_OHLC.format(d=f"{y}{m:02d}01")))
+            for r in j.get("data", []):
+                ry, rm, rd = r[0].split("/")
+                cache[f"{int(ry) + 1911}-{rm}-{rd}"] = [float(x.replace(",", "")) for x in r[1:5]]
+            time.sleep(2)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    save_state("taiex_ohlc.json", cache)
+    return cache
+
+
+def monthly_kd(daily: list) -> list:
+    """daily: 依日期排序的 (date, [o,h,l,c])。回傳 [(月份, K, D, 收盤)]，KD(9,3,3)。"""
+    bars = {}
+    for d, (o, h, l, c) in daily:
+        b = bars.setdefault(d[:7], [h, l, c])
+        b[0], b[1], b[2] = max(b[0], h), min(b[1], l), c
+    months = sorted(bars)
+    k = dd = 50.0
+    out = []
+    for i, mo in enumerate(months):
+        win = [bars[x] for x in months[max(0, i - 8):i + 1]]
+        hh, ll, c = max(b[0] for b in win), min(b[1] for b in win), bars[mo][2]
+        rsv = 50.0 if hh == ll else (c - ll) / (hh - ll) * 100
+        k = k * 2 / 3 + rsv / 3
+        dd = dd * 2 / 3 + k / 3
+        out.append((mo, k, dd, c))
+    return out
+
+
+def kd_score(k: float, d: float) -> int:
+    return 1 if k < 20 or k > d else -1 if k < d else 0
+
+
+def taiex_kd() -> dict:
+    kd = monthly_kd(sorted(taiex_ohlc().items()))
+    mo, k, d, _ = kd[-1]
+    s = kd_score(k, d)
+    reason = "月 K 值低於 20" if k < 20 else "月 K 值大於 D 值" if k > d else "月 K 值小於 D 值" if k < d else "K 等於 D"
+    return {
+        "id": "kd", "name": "加權指數月 KD", "period": mo, "score": s, "reason": reason + "（本月 K 棒尚未收完）",
+        "value": f"K {k:.1f}", "sub": f"D {d:.1f}",
+        "chart": {"kind": "line", "ma_label": "D 值", "ref": 20, "ref_label": "20", "ymin": 0, "ymax": 100,
+                  "ticks": [0, 20, 50, 80, 100],
+                  "points": [{"x": m, "y": round(a, 1), "ma": round(b, 1)} for m, a, b, _ in kd[-36:]]},
+        "freq": "每個交易日（月線）",
+    }
+
+
+# ---------- 9. 融資維持率 ----------
+def margin_ratio_on(d: date):
+    m = json.loads(fetch(TWSE_MARGIN.format(d=d.strftime("%Y%m%d"))))
+    if m.get("stat") != "OK" or len(m.get("tables", [])) < 2 or not m["tables"][1].get("data"):
+        return None
+    time.sleep(2)
+    p = json.loads(fetch(TWSE_CLOSE.format(d=d.strftime("%Y%m%d"))))
+    px = {}
+    for t in p.get("tables", []):
+        if "每日收盤行情" in (t.get("title") or ""):
+            for r in t["data"]:
+                try:
+                    px[r[0].strip()] = float(r[8].replace(",", ""))
+                except ValueError:
+                    pass
+    if not px:
+        return None
+    mv = sum(int(r[6].replace(",", "")) * 1000 * px[r[0].strip()]
+             for r in m["tables"][1]["data"] if r[0].strip() in px)
+    amt = next(int(r[5].replace(",", "")) for r in m["tables"][0]["data"] if r[0].startswith("融資金額")) * 1000
+    return round(mv / amt * 100, 2)
+
+
+def margin_ratio() -> dict:
+    hist = load_state("margin_ratio.json")
+    today = datetime.now(TPE).date()
+    start = (date.fromisoformat(max(hist)) + timedelta(days=1)) if hist else today - timedelta(days=45)
+    d = max(start, today - timedelta(days=45))
+    while d <= today:
+        if d.weekday() < 5:
+            try:
+                v = margin_ratio_on(d)
+                if v:
+                    hist[d.isoformat()] = v
+            except Exception as e:  # noqa: BLE001
+                print(f"warn: 融資維持率 {d} {e}", file=sys.stderr)
+            time.sleep(2.5)
+        d += timedelta(days=1)
+    save_state("margin_ratio.json", hist)
+    days = sorted(hist)
+    v = hist[days[-1]]
+    s = 1 if v < MARGIN_LOW else -1 if v > MARGIN_HIGH else 0
+    reason = {1: f"低於 {MARGIN_LOW}%，散戶槓桿已被清洗", -1: f"高於 {MARGIN_HIGH}%，融資過熱",
+              0: f"介於 {MARGIN_LOW}% 與 {MARGIN_HIGH}% 之間"}[s]
+    return {
+        "id": "margin", "name": "上市融資維持率", "period": days[-1], "score": s, "reason": reason,
+        "value": f"{v:.1f}%", "sub": "融資餘額市值 ÷ 融資金額（估算）",
+        "chart": {"kind": "line", "unit": "%", "refs": [{"v": MARGIN_HIGH, "label": f"{MARGIN_HIGH}%"},
+                                                      {"v": MARGIN_LOW, "label": f"{MARGIN_LOW}%"}],
+                  "points": [{"x": k, "y": hist[k]} for k in days[-250:]]},
+        "freq": "每個交易日",
+    }
+
+
+ORDER = ["pmi_no", "light", "fx", "foreign", "money", "bbb", "ccc", "kd", "margin"]
 
 
 def label(total: int, n: int) -> str:
@@ -335,6 +462,7 @@ def main(out_path: str) -> None:
     inds, errors = [], []
     jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
     jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
+    jobs += [("kd", taiex_kd), ("margin", margin_ratio)]
     for jname, fn in jobs:
         try:
             inds.append(fn())
@@ -347,11 +475,10 @@ def main(out_path: str) -> None:
         old = {i["id"]: i for i in json.loads(out.read_text(encoding="utf-8")).get("indicators", [])}
         have = {i["id"] for i in inds}
         for k, v in old.items():
-            if k not in have:
+            if k not in have and k in ORDER:
                 v["stale"] = True
                 inds.append(v)
-    order = ["pmi_no", "light", "fx", "foreign", "money", "aaa", "bbb", "ccc"]
-    inds.sort(key=lambda i: order.index(i["id"]) if i["id"] in order else 99)
+    inds.sort(key=lambda i: ORDER.index(i["id"]) if i["id"] in ORDER else 99)
     total = sum(i["score"] for i in inds)
     n = len(inds)
     data = {
