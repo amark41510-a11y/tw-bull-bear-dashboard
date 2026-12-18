@@ -10,6 +10,7 @@
 6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
 9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 140% +1；高於 175% -1
+10. 日本日經 225 與韓國 KOSPI：兩者都高於 60 日線 +1；兩者都低於 60 日線 -1；其他 0
 （2026-12-18 依兩年回測調整：匯率、利差改 20 日線，外資門檻改 1,000 億，拿掉 AAA 利差）
 總分 -N ~ +N（N = 指標數）：>= ceil(N/2) 多、正分 偏多、0 中性、負分 偏空、<= -ceil(N/2) 空
 
@@ -22,6 +23,7 @@
 - FRED（聖路易聯準銀行）ICE BofA 信用利差：BAMLC0A4CBBB、BAMLH0A3HYC
 - 臺灣證券交易所 加權指數歷史 MI_5MINS_HIST、融資融券 MI_MARGN、每日收盤 MI_INDEX
 """
+import bisect
 import csv
 import io
 import json
@@ -53,6 +55,8 @@ FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start
 TWSE_OHLC = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={d}&response=json"
 TWSE_MARGIN = "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json"
 TWSE_CLOSE = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json"
+YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=5y&interval=1d"
+ASIA_MA = 60
 TWSE_BFI = "https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={d}&response=json"
 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
@@ -450,7 +454,63 @@ def margin_ratio() -> dict:
     }
 
 
-ORDER = ["pmi_no", "light", "fx", "foreign", "money", "bbb", "ccc", "kd", "margin"]
+# ---------- 10. 日韓股市 ----------
+def yahoo_closes(sym: str) -> list:
+    j = json.loads(fetch(YAHOO_CHART.format(sym=urllib.parse.quote(sym)), {"User-Agent": "Mozilla/5.0"}))
+    r = j["chart"]["result"][0]
+    off = r["meta"].get("gmtoffset", 0)
+    out = {}
+    for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+        if c is not None:
+            out[datetime.fromtimestamp(t + off, timezone.utc).date().isoformat()] = round(c, 2)
+    return sorted(out.items())
+
+
+def asia_series() -> dict:
+    return {"n225": yahoo_closes("^N225"), "kospi": yahoo_closes("^KS11")}
+
+
+def above_ma(rows: list, upto: str | None = None):
+    """回傳 (最新收盤, 60 日線, 日期)；upto 指定時只用該日之前（不含）的資料。"""
+    if upto:
+        rows = rows[:bisect.bisect_left([d for d, _ in rows], upto)]
+    if len(rows) < ASIA_MA:
+        return None
+    v = [x for _, x in rows[-ASIA_MA:]]
+    return rows[-1][1], sum(v) / ASIA_MA, rows[-1][0]
+
+
+def asia_score(a, b) -> int:
+    if a[0] > a[1] and b[0] > b[1]:
+        return 1
+    if a[0] < a[1] and b[0] < b[1]:
+        return -1
+    return 0
+
+
+def asia_markets() -> dict:
+    S = asia_series()
+    n, k = above_ma(S["n225"]), above_ma(S["kospi"])
+    s = asia_score(n, k)
+    pos = lambda x: "高於" if x[0] > x[1] else "低於"
+    reason = {1: "日、韓都在 60 日線之上", -1: "日、韓都在 60 日線之下", 0: "日、韓方向不一致"}[s]
+    def pts(rows):
+        v = [x for _, x in rows]
+        return [{"x": d, "y": round((x / (sum(v[i - ASIA_MA + 1:i + 1]) / ASIA_MA) - 1) * 100, 2)}
+                for i, (d, x) in enumerate(rows) if i >= ASIA_MA - 1]
+    pn, pk = pts(S["n225"])[-120:], {p["x"]: p["y"] for p in pts(S["kospi"])}
+    return {
+        "id": "asia", "name": "日經 225 與韓國 KOSPI", "period": max(n[2], k[2]), "score": s, "reason": reason,
+        "value": f"日 {pos(n)}・韓 {pos(k)}",
+        "sub": f"日經 {n[0]:,.0f}（60 日線 {n[1]:,.0f}）｜KOSPI {k[0]:,.0f}（60 日線 {k[1]:,.0f}）",
+        "chart": {"kind": "line", "unit": "%", "ref": 0, "ref_label": "60 日線", "ma_label": "KOSPI",
+                  "points": [{"x": p["x"], "y": p["y"], "ma": pk.get(p["x"], p["y"])} for p in pn]},
+        "chart_note": "實線：日經距 60 日線 %；虛線：KOSPI 距 60 日線 %",
+        "freq": "每個交易日",
+    }
+
+
+ORDER = ["pmi_no", "light", "fx", "foreign", "money", "bbb", "ccc", "kd", "margin", "asia"]
 
 
 def label(total: int, n: int) -> str:
@@ -462,7 +522,7 @@ def main(out_path: str) -> None:
     inds, errors = [], []
     jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
     jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
-    jobs += [("kd", taiex_kd), ("margin", margin_ratio)]
+    jobs += [("kd", taiex_kd), ("margin", margin_ratio), ("asia", asia_markets)]
     for jname, fn in jobs:
         try:
             inds.append(fn())

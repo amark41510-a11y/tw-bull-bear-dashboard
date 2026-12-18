@@ -6,6 +6,8 @@
 - M1B／M2：M 月資料在 M+1 月 26 日後可用
 - 景氣對策信號：M 月資料在 M+1 月 28 日後可用
 - 美國信用利差：只用台股交易日「前一天以前」的美國資料
+- 日韓股市：只用台股交易日前一天以前的收盤
+- 月 KD：用到當天為止的日 K 組成本月 K 棒（與盤中看月 KD 相同）
 規則與 build_data.py 相同。
 """
 import bisect
@@ -19,8 +21,10 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_data import (CBC_FX, CBC_MS, FRED_CSV, NDC_SIGNAL_ZIP, SPREADS,  # noqa: E402
-                        fetch, label, load_state, save_state, streak)
+from build_data import (CBC_FX, CBC_MS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
+                        MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
+                        load_state, monthly_kd, save_state, streak, taiex_ohlc,
+                        above_ma, asia_score, asia_series)
 
 START = date(2024, 1, 1)
 TWSE_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={d}&response=json"
@@ -98,6 +102,10 @@ def main(out_path: str) -> None:
                 pass
         spreads[iid] = rows
     idx = taiex()
+    ohlc = sorted(taiex_ohlc().items())
+    oh_d = [d for d, _ in ohlc]
+    margin = load_state("margin_ratio.json")
+    asia = asia_series()
 
     pmi_av, pmi_v = monthly_asof(pmi, 2)
     li_av, li_v = monthly_asof(lights, 28)
@@ -105,12 +113,12 @@ def main(out_path: str) -> None:
     fx_d, fx_v = [d for d, _ in fx], [v for _, v in fx]
     fl_d, fl_v = [d for d, _ in flows], [v for _, v in flows]
 
-    def ma_score(dates, vals, upto: str, strict: bool, below_good: bool = True):
+    def ma_score(dates, vals, upto: str, strict: bool, w: int):
         k = bisect.bisect_left(dates, upto) if strict else bisect.bisect_right(dates, upto)
-        if k < 10:
+        if k < w:
             return None
-        cur, m10 = vals[k - 1], sum(vals[k - 10:k]) / 10
-        return (1 if cur < m10 else -1 if cur > m10 else 0) if below_good else 0
+        cur, m = vals[k - 1], sum(vals[k - w:k]) / w
+        return 1 if cur < m else -1 if cur > m else 0
 
     out = []
     for d in sorted(idx):
@@ -131,13 +139,23 @@ def main(out_path: str) -> None:
             parts["light"] = 1 if ls[-2:] == ["藍", "藍"] else -1 if ls[-1] == "紅" and run > 3 else 0
         k = bisect.bisect_right(mo_av, day)
         parts["money"] = streak(mo_v[:k], 2) if k >= 3 else None
-        parts["fx"] = ma_score(fx_d, fx_v, d, strict=False)
+        parts["fx"] = ma_score(fx_d, fx_v, d, strict=False, w=FX_MA)
         k = bisect.bisect_right(fl_d, d)
         if k >= 10:
             s10 = sum(fl_v[k - 10:k])
-            parts["foreign"] = 1 if s10 > 500e8 else -1 if s10 < -500e8 else 0
+            parts["foreign"] = 1 if s10 > FOREIGN_THRESHOLD else -1 if s10 < -FOREIGN_THRESHOLD else 0
         for iid, rows in spreads.items():
-            parts[iid] = ma_score([r[0] for r in rows], [r[1] for r in rows], d, strict=True)
+            parts[iid] = ma_score([r[0] for r in rows], [r[1] for r in rows], d, strict=True, w=SPREAD_MA)
+        k = bisect.bisect_right(oh_d, d)
+        if k:
+            _, kk, dd, _ = monthly_kd(ohlc[:k])[-1]
+            parts["kd"] = kd_score(kk, dd)
+        if d in margin:
+            v = margin[d]
+            parts["margin"] = 1 if v < MARGIN_LOW else -1 if v > MARGIN_HIGH else 0
+        a, b = above_ma(asia["n225"], d), above_ma(asia["kospi"], d)
+        if a and b:
+            parts["asia"] = asia_score(a, b)
         parts = {k: v for k, v in parts.items() if v is not None}
         total = sum(parts.values())
         out.append({"d": d, "score": total, "n": len(parts), "taiex": idx[d], "parts": parts})
