@@ -9,7 +9,7 @@
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
 6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
-9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 140% +1；高於 175% -1
+9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 155% +1；高於 190% -1
 10. 日本日經 225 與韓國 KOSPI：兩者都高於 60 日線 +1；兩者都低於 60 日線 -1；其他 0
 （2026-12-18 依兩年回測調整：匯率、利差改 20 日線，外資門檻改 1,000 億，拿掉 AAA 利差）
 總分 -N ~ +N（N = 指標數）：>= ceil(N/2) 多、正分 偏多、0 中性、負分 偏空、<= -ceil(N/2) 空
@@ -64,8 +64,8 @@ MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 FOREIGN_THRESHOLD = 1000e8  # 1,000 億
 FX_MA = 20
 SPREAD_MA = 20
-MARGIN_LOW, MARGIN_HIGH = 140, 175
-INCLUDE_MARGIN = False  # 使用者要求：融資維持率等歷史回補與驗證後再納入計分
+MARGIN_LOW, MARGIN_HIGH = 155, 190  # 2026-12-18 回測後由 140/175 調整
+INCLUDE_MARGIN = True
 
 
 def fetch(url: str, ua: dict | None = None, tries: int = 3) -> bytes:
