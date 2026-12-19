@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_data import (CBC_FX, CBC_MS, FOREIGN_DAYS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
                         MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
                         load_state, monthly_kd, save_state, streak, taiex_ohlc, INCLUDE_MARGIN,
-                        above_ma, asia_score, asia_series, GROUPS, group_scores, ccc_lt_score, fred_series)
+                        above_ma, asia_score, asia_series, yahoo_closes, orcl_score, GROUPS, group_scores, ccc_lt_score, fred_series)
 
 START = date(2024, 1, 1)
 TWSE_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={d}&response=json"
@@ -99,6 +99,8 @@ def main(out_path: str) -> None:
     oh_d = [d for d, _ in ohlc]
     margin = load_state("margin_ratio.json")
     asia = asia_series()
+    orcl = yahoo_closes("ORCL")
+    or_d, or_v = [d for d, _ in orcl], [v for _, v in orcl]
 
     pmi_av, pmi_v = monthly_asof(pmi, 2)
     li_av, li_v = monthly_asof(lights, 28)
@@ -151,6 +153,9 @@ def main(out_path: str) -> None:
         v = ccc_lt_score([r[1] for r in rows[:k]])
         if v is not None:
             parts["ccc_lt"] = v
+        v = orcl_score(or_v[:bisect.bisect_left(or_d, d)])  # 只用台灣日期之前的美股收盤
+        if v is not None:
+            parts["orcl"] = v
         a, b = above_ma(asia["n225"], d), above_ma(asia["kospi"], d)
         if a and b:
             parts["asia"] = asia_score(a, b)

@@ -348,8 +348,8 @@ def fred_series(sid: str) -> list:
     return sorted(cache.items())
 
 
-SPREADS = [("BAMLC0A4CBBB", "bbb", "美國 BBB 級信用利差"),
-           ("BAMLH0A3HYC", "ccc", "美國 CCC 級信用利差")]
+# 2026-12-19 使用者要求短線剔除 BBB，改用 Oracle 股價
+SPREADS = [("BAMLH0A3HYC", "ccc", "美國 CCC 級信用利差")]
 
 
 def credit_spread(sid: str, iid: str, name: str) -> dict:
@@ -543,6 +543,38 @@ def asia_markets() -> dict:
     }
 
 
+# ---------- 12. Oracle 股價（短線） ----------
+ORCL_FAST, ORCL_SLOW = 20, 60
+
+
+def orcl_score(vals: list) -> int | None:
+    """站上 60 日線 +1；否則跌破 20 日線 −1；其餘 0。"""
+    if len(vals) < ORCL_SLOW:
+        return None
+    c = vals[-1]
+    m20, m60 = sum(vals[-ORCL_FAST:]) / ORCL_FAST, sum(vals[-ORCL_SLOW:]) / ORCL_SLOW
+    return 1 if c > m60 else -1 if c < m20 else 0
+
+
+def oracle() -> dict:
+    rows = yahoo_closes("ORCL")
+    vals = [v for _, v in rows]
+    s = orcl_score(vals)
+    c = vals[-1]
+    m20, m60 = sum(vals[-ORCL_FAST:]) / ORCL_FAST, sum(vals[-ORCL_SLOW:]) / ORCL_SLOW
+    reason = {1: "站上 60 日線", -1: "低於 20 日線（且未站上 60 日線）", 0: "介於 20 日線與 60 日線之間"}[s]
+    ma = lambda i, w: round(sum(vals[i - w + 1:i + 1]) / w, 2)
+    pts = [{"x": d, "y": v, "ma": ma(i, ORCL_SLOW), "ma2": ma(i, ORCL_FAST)}
+           for i, (d, v) in enumerate(rows) if i >= ORCL_SLOW - 1][-120:]
+    return {
+        "id": "orcl", "name": "Oracle（ORCL）股價", "period": rows[-1][0], "score": s, "reason": reason,
+        "value": f"US${c:,.2f}", "sub": f"20 日線 {m20:,.2f}｜60 日線 {m60:,.2f}",
+        "chart": {"kind": "line", "ma_label": "60 日線", "ma2_label": "20 日線", "unit": "美元", "points": pts},
+        "chart_note": "實線：股價；長虛線：60 日線；短虛線：20 日線",
+        "freq": "美股每個交易日",
+    }
+
+
 # ---------- 11. 長線 CCC ----------
 def ccc_lt_score(vals: list) -> int | None:
     if len(vals) < 60:
@@ -568,10 +600,10 @@ def ccc_long() -> dict:
     }
 
 
-ORDER = ["foreign", "fx", "margin", "bbb", "ccc", "pmi_no", "light", "money", "kd", "asia", "ccc_lt"]
+ORDER = ["foreign", "fx", "margin", "orcl", "ccc", "pmi_no", "light", "money", "kd", "asia", "ccc_lt"]
 # 2026-12-18 使用者要求分成短線與長線兩個儀表板，各自計分
 GROUPS = {
-    "short": {"name": "台股短線儀表板", "ids": ["foreign", "fx", "margin", "bbb", "ccc"]},
+    "short": {"name": "台股短線儀表板", "ids": ["foreign", "fx", "margin", "orcl", "ccc"]},
     "long": {"name": "台股長線儀表板", "ids": ["pmi_no", "light", "money", "kd", "asia", "ccc_lt"]},
 }
 
@@ -593,7 +625,7 @@ def main(out_path: str) -> None:
     inds, errors = [], []
     jobs = [(f.__name__, f) for f in (pmi_new_orders, business_signal, fx_rate, foreign_flow, money_gap)]
     jobs += [(iid, (lambda a=(sid, iid, name): credit_spread(*a))) for sid, iid, name in SPREADS]
-    jobs += [("kd", taiex_kd), ("asia", asia_markets), ("ccc_lt", ccc_long)]
+    jobs += [("kd", taiex_kd), ("asia", asia_markets), ("ccc_lt", ccc_long), ("orcl", oracle)]
     if INCLUDE_MARGIN:
         jobs.append(("margin", margin_ratio))
     for jname, fn in jobs:

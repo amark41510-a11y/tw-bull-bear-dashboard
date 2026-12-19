@@ -55,13 +55,14 @@ th:first-child,td:first-child{text-align:left}
   <section class="card rules">
     <h2>判斷規則</h2>
     <ul>
-      <li><b>【短線】外資買賣超、新台幣匯率、上市融資維持率、美國 BBB／CCC 利差；【長線】PMI 新訂單、景氣對策信號、M1B−M2、加權指數月 KD、日韓股市、CCC 利差（長線版）。</b>短線、長線各自加總，短線範圍 −5 到 +5，長線 −6 到 +6。</li>
+      <li><b>【短線】外資買賣超、新台幣匯率、上市融資維持率、Oracle 股價、美國 CCC 利差；【長線】PMI 新訂單、景氣對策信號、M1B−M2、加權指數月 KD、日韓股市、CCC 利差（長線版）。</b>短線、長線各自加總，短線範圍 −5 到 +5，長線 −6 到 +6。</li>
       <li><b>PMI 新訂單指數</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
       <li><b>景氣對策信號</b>：連續兩個月藍燈 +1；目前紅燈且已連續超過 3 個月 −1。</li>
       <li><b>新台幣匯率（USD/TWD）</b>：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）−1。</li>
       <li><b>外資買賣超</b>：近 5 個交易日累計買超超過 500 億 +1；賣超超過 500 億 −1。</li>
       <li><b>M1B 年增率 − M2 年增率</b>：連續 2 個月上升 +1；連續 2 個月下降 −1。</li>
-      <li><b>美國 BBB／CCC 級信用利差</b>（ICE BofA 選擇權調整利差）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）−1。</li>
+      <li><b>Oracle（ORCL）股價</b>：站上 60 日線 +1；介於 60 日線與 20 日線之間 0；低於 20 日線 −1（同時高於 60 日線、低於 20 日線時以 +1 為準）。</li>
+      <li><b>美國 CCC 級信用利差</b>（ICE BofA 選擇權調整利差）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）−1。</li>
       <li><b>加權指數月 KD</b>（9,3,3）：月 K 值小於 20，或月 K 值大於月 D 值 +1；月 K 值小於月 D 值 −1。本月 K 棒用到當天為止的資料。</li>
       <li><b>日經 225 與韓國 KOSPI</b>：兩者都高於 60 日線 +1；兩者都低於 60 日線 −1。</li>
       <li><b>美國 CCC 級信用利差（長線版）</b>：高於 60 日線 −1；否則若已從近 120 日最高點回落超過 10% +1（兩者同時成立以 −1 為準）。</li>
@@ -90,7 +91,7 @@ function chart(host,pts,c){
   const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},host);
   const band=c.kind!=="line";
   const x=i=>band?L+(i+0.5)*iw/n:L+(n===1?iw/2:i*iw/(n-1));
-  let ys=pts.map(p=>p.y);if(c.kind==="line"&&pts[0].ma!=null)ys=ys.concat(pts.map(p=>p.ma));
+  let ys=pts.map(p=>p.y);if(c.kind==="line"&&pts[0].ma!=null)ys=ys.concat(pts.map(p=>p.ma));if(c.kind==="line"&&pts[0].ma2!=null)ys=ys.concat(pts.map(p=>p.ma2));
   if(c.ref!=null)ys.push(c.ref);(c.refs||[]).forEach(r=>ys.push(r.v));if(c.kind==="bar_pm")ys.push(0);
   let ymin=c.ymin??Math.min(...ys),ymax=c.ymax??Math.max(...ys);
   if(c.ymin==null){const pad=(ymax-ymin)*0.08||1;ymin-=pad;ymax+=pad}
@@ -107,7 +108,8 @@ function chart(host,pts,c){
   pts.forEach((p,i)=>{if((i%step===0&&n-1-i>=step*0.9)||i===n-1)el("text",{x:x(i),y:H-6,"text-anchor":i===n-1?"end":"middle"},svg).textContent=p.x.slice(2).replaceAll("-","/")});
   if(c.kind==="line"){
     const path=k=>pts.map((p,i)=>(i?"L":"M")+x(i)+","+y(p[k])).join("");
-    if(pts[0].ma!=null)el("path",{d:path("ma"),fill:"none",stroke:css("--text2"),"stroke-width":1.5,"stroke-dasharray":"3 2"},svg);
+    if(pts[0].ma!=null)el("path",{d:path("ma"),fill:"none",stroke:css("--text2"),"stroke-width":1.5,"stroke-dasharray":pts[0].ma2!=null?"6 3":"3 2"},svg);
+    if(pts[0].ma2!=null)el("path",{d:path("ma2"),fill:"none",stroke:css("--text2"),"stroke-width":1.2,"stroke-dasharray":"2 2"},svg);
     el("path",{d:path("y"),fill:"none",stroke:css("--line"),"stroke-width":2,"stroke-linejoin":"round"},svg);
     el("circle",{cx:x(n-1),cy:y(pts[n-1].y),r:4,fill:css("--line"),stroke:css("--card"),"stroke-width":2},svg);
   }else{
@@ -128,6 +130,7 @@ function tipText(p,c){
   let t=`<b>${p.x}</b>　${p.y}${c.unit?(c.unit==="%"?"%":" "+c.unit):""}`;
   if(p.light)t+=` 分｜${p.light}燈`;
   if(p.ma!=null)t+=`｜${c.ma_label||"均線"} ${p.ma}`;
+  if(p.ma2!=null)t+=`｜${c.ma2_label} ${p.ma2}`;
   if(p.day!=null)t=`<b>${p.x}</b>　近 5 日累計 ${p.y} 億｜當日 ${p.day} 億`;
   if(p.m1b!=null)t+=`｜M1B ${p.m1b}%、M2 ${p.m2}%`;
   return t}
@@ -135,6 +138,7 @@ function table(host,pts,c){
   const cols=[["期間",p=>p.x],["數值",p=>p.y]];
   if(pts[0].light)cols.push(["燈號",p=>p.light]);
   if(pts[0].ma!=null)cols.push([c.ma_label||"均線",p=>p.ma]);
+  if(pts[0].ma2!=null)cols.push([c.ma2_label,p=>p.ma2]);
   if(pts[0].day!=null){cols[1][0]="5 日累計（億）";cols.push(["當日（億）",p=>p.day])}
   if(pts[0].m1b!=null)cols.push(["M1B",p=>p.m1b],["M2",p=>p.m2]);
   const det=document.createElement("details");det.innerHTML="<summary>查看數據表</summary>";
@@ -171,7 +175,7 @@ function histChart(host,D,key,max){
   const cross=el("line",{y1:T1,y2:T1+H1+G+H2,stroke:css("--text2"),visibility:"hidden"},svg);
   const sel=el("rect",{y:T1,height:H1+G+H2,fill:css("--line"),opacity:0.15,visibility:"hidden"},svg);
   const hit=el("rect",{x:L,y:T1,width:iw,height:H1+G+H2,fill:"transparent"},svg);
-  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",bbb:"BBB",ccc:"CCC",kd:"月KD",margin:"融資維持率",asia:"日韓",ccc_lt:"CCC長線"};
+  const NAMES={pmi_no:"PMI新訂單",light:"景氣燈號",fx:"匯率",foreign:"外資",money:"M1B−M2",orcl:"Oracle",bbb:"BBB",ccc:"CCC",kd:"月KD",margin:"融資維持率",asia:"日韓",ccc_lt:"CCC長線"};
   const ids=GROUPS[key].ids;
   const idxAt=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;return Math.max(0,Math.min(n-1,Math.floor((px-L)/iw*n)))};
   let drag=null;
