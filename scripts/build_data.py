@@ -548,12 +548,16 @@ ORCL_FAST, ORCL_SLOW = 20, 60
 
 
 def orcl_score(vals: list) -> int | None:
-    """站上 60 日線 +1；否則跌破 20 日線 −1；其餘 0。"""
+    """站上 60 日線 +1；跌破 20 日線 −1；介於兩線之間（含高於 60 日線但低於 20 日線）0。"""
     if len(vals) < ORCL_SLOW:
         return None
     c = vals[-1]
     m20, m60 = sum(vals[-ORCL_FAST:]) / ORCL_FAST, sum(vals[-ORCL_SLOW:]) / ORCL_SLOW
-    return 1 if c > m60 else -1 if c < m20 else 0
+    if c > m60 and c >= m20:
+        return 1
+    if c < m20 and c <= m60:
+        return -1
+    return 0
 
 
 def oracle() -> dict:
@@ -562,7 +566,7 @@ def oracle() -> dict:
     s = orcl_score(vals)
     c = vals[-1]
     m20, m60 = sum(vals[-ORCL_FAST:]) / ORCL_FAST, sum(vals[-ORCL_SLOW:]) / ORCL_SLOW
-    reason = {1: "站上 60 日線", -1: "低於 20 日線（且未站上 60 日線）", 0: "介於 20 日線與 60 日線之間"}[s]
+    reason = {1: "站上 60 日線", -1: "低於 20 日線", 0: "介於 20 日線與 60 日線之間"}[s]
     ma = lambda i, w: round(sum(vals[i - w + 1:i + 1]) / w, 2)
     pts = [{"x": d, "y": v, "ma": ma(i, ORCL_SLOW), "ma2": ma(i, ORCL_FAST)}
            for i, (d, v) in enumerate(rows) if i >= ORCL_SLOW - 1][-120:]
