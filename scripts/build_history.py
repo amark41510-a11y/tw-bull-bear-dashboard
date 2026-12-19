@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_data import (CBC_FX, CBC_MS, FOREIGN_DAYS, FOREIGN_THRESHOLD, FRED_CSV, FX_MA, MARGIN_HIGH,  # noqa: E402
                         MARGIN_LOW, NDC_SIGNAL_ZIP, SPREAD_MA, SPREADS, fetch, kd_score, label,
                         load_state, monthly_kd, save_state, streak, taiex_ohlc, INCLUDE_MARGIN,
-                        above_ma, asia_score, asia_series, GROUPS, group_scores, ccc_lt_score)
+                        above_ma, asia_score, asia_series, GROUPS, group_scores, ccc_lt_score, fred_series)
 
 START = date(2024, 1, 1)
 TWSE_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={d}&response=json"
@@ -93,14 +93,7 @@ def main(out_path: str) -> None:
     flows = sorted(load_state("foreign_flow.json").items())
     spreads = {}
     for sid, iid, _ in SPREADS:
-        rows = []
-        text = fetch(FRED_CSV.format(sid=sid, start="2023-10-01"), {"User-Agent": "curl/8.5.0"}).decode("utf-8-sig")
-        for r in csv.reader(io.StringIO(text)):
-            try:
-                rows.append((r[0], float(r[1])))
-            except (ValueError, IndexError):
-                pass
-        spreads[iid] = rows
+        spreads[iid] = fred_series(sid)
     idx = taiex()
     ohlc = sorted(taiex_ohlc().items())
     oh_d = [d for d, _ in ohlc]

@@ -19,8 +19,13 @@ jobs:
       - name: 安裝 PDF 工具
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - name: 抓取資料並計算多空
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python scripts/build_data.py docs/data.json
       - name: 更新歷史分數
+        continue-on-error: true
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python scripts/build_history.py docs/history.json
       - name: 提交更新
         run: |

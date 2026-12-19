@@ -7,7 +7,7 @@
 3. 新台幣匯率（USD/TWD）：最新收盤低於 20 日均線（台幣升值）+1；高於 20 日均線（台幣貶值）-1
 4. 外資買賣超：近 5 個交易日累計買超超過 500 億 +1；累計賣超超過 500 億 -1；其他 0
 5. M1B 年增率 − M2 年增率：連續 2 個月上升 +1；連續 2 個月下降 -1；其他 0
-6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 20 日線（利差下降）+1；高於 20 日線（利差上升）-1
+6-7. 美國 BBB／CCC 級公司債信用利差（ICE BofA OAS，FRED）：低於 10 日線（利差下降）+1；高於 10 日線（利差上升）-1
 8. 加權指數月 KD(9,3,3)：月 K < 20 或 K > D +1；K < D -1
 9. 上市融資維持率（融資餘額市值 / 融資金額）：低於 155% +1；高於 190% -1
 10. 日本日經 225 與韓國 KOSPI：兩者都高於 60 日線 +1；兩者都低於 60 日線 -1；其他 0
@@ -28,6 +28,7 @@ import bisect
 import csv
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -52,6 +53,8 @@ NDC_SIGNAL_ZIP = (
 PMI_PDF = "https://www.ismworld.org/globalassets/pub/research-and-surveys/rob/taiwan/{m}-{y}-taiwan-manufacturing-pmi.pdf"
 CBC_FX = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("外匯局") + "/FTDOpenData015.csv"
 CBC_MS = "https://www.cbc.gov.tw/public/data/OpenData/" + urllib.parse.quote("經研處") + "/EF15M01.csv"
+FRED_API = ("https://api.stlouisfed.org/fred/series/observations?series_id={sid}&api_key={key}"
+            "&file_type=json&observation_start=2023-10-01")
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start}"
 TWSE_OHLC = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={d}&response=json"
 TWSE_MARGIN = "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json"
@@ -65,7 +68,7 @@ MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 FOREIGN_THRESHOLD = 500e8  # 500 億
 FOREIGN_DAYS = 5
 FX_MA = 20
-SPREAD_MA = 20
+SPREAD_MA = 10
 MARGIN_LOW, MARGIN_HIGH = 155, 190  # 2026-12-18 回測後由 140/175 調整
 INCLUDE_MARGIN = True
 
@@ -312,28 +315,55 @@ def money_gap() -> dict:
 
 
 # ---------- 6-8. 美國信用利差 ----------
+def fred_series(sid: str) -> list:
+    """FRED 序列（2023-10 起），成功時存到 data/fred_{sid}.json；FRED 暫時擋連線時改用快取。"""
+    cache = load_state(f"fred_{sid}.json")
+    rows = None
+    key = os.environ.get("FRED_API_KEY")
+    if key:  # 官方 API（需免費金鑰），比網頁下載穩定
+        try:
+            j = json.loads(fetch(FRED_API.format(sid=sid, key=key)))
+            rows = {o["date"]: float(o["value"]) for o in j["observations"] if o["value"] not in (".", "")}
+        except Exception as e:  # noqa: BLE001
+            print(f"warn: FRED API {sid} {e}", file=sys.stderr)
+    for ua in (() if rows else ("curl/8.5.0", "Wget/1.21")):
+        try:
+            text = fetch(FRED_CSV.format(sid=sid, start="2023-10-01"), {"User-Agent": ua}).decode("utf-8-sig")
+        except Exception as e:  # noqa: BLE001
+            print(f"warn: FRED {sid} ({ua}) {e}", file=sys.stderr)
+            time.sleep(5)
+            continue
+        rows = {}
+        for r in csv.reader(io.StringIO(text)):
+            try:
+                rows[r[0]] = float(r[1])
+            except (ValueError, IndexError):
+                continue  # 表頭或缺值（"."）
+        break
+    if rows:
+        cache.update(rows)
+        save_state(f"fred_{sid}.json", cache)
+    elif not cache:
+        raise RuntimeError(f"FRED {sid} 無法取得且沒有快取")
+    return sorted(cache.items())
+
+
 SPREADS = [("BAMLC0A4CBBB", "bbb", "美國 BBB 級信用利差"),
            ("BAMLH0A3HYC", "ccc", "美國 CCC 級信用利差")]
 
 
 def credit_spread(sid: str, iid: str, name: str) -> dict:
-    start = (datetime.now(TPE).date() - timedelta(days=270)).isoformat()
-    rows = []
-    for r in csv.reader(io.StringIO(fetch(FRED_CSV.format(sid=sid, start=start), {"User-Agent": "curl/8.5.0"}).decode("utf-8-sig"))):
-        try:
-            rows.append((r[0], float(r[1])))
-        except (ValueError, IndexError):
-            continue  # 表頭或缺值（"."）
+    rows = fred_series(sid)[-270:]
     vals = [v for _, v in rows]
     ma = lambda i: sum(vals[i - SPREAD_MA + 1:i + 1]) / SPREAD_MA
     pts = [{"x": d, "y": v, "ma": round(ma(i), 3)} for i, (d, v) in enumerate(rows) if i >= SPREAD_MA - 1][-120:]
     cur, m10 = vals[-1], ma(len(vals) - 1)
     if cur < m10:
-        s, reason = 1, "低於 20 日線，利差下降"
+        s, reason = 1, f"低於 {SPREAD_MA} 日線，利差下降"
     elif cur > m10:
-        s, reason = -1, "高於 20 日線，利差上升"
+        s, reason = -1, f"高於 {SPREAD_MA} 日線，利差上升"
     else:
-        s, reason = 0, "等於 20 日線"
+        s, reason = 0, f"等於 {SPREAD_MA} 日線"
     return {
         "id": iid, "name": name, "period": rows[-1][0], "score": s, "reason": reason,
         "value": f"{cur:.2f}%", "sub": f"{SPREAD_MA} 日線 {m10:.3f}%",
@@ -522,14 +552,7 @@ def ccc_lt_score(vals: list) -> int | None:
 
 
 def ccc_long() -> dict:
-    start = (datetime.now(TPE).date() - timedelta(days=400)).isoformat()
-    rows = []
-    for r in csv.reader(io.StringIO(fetch(FRED_CSV.format(sid="BAMLH0A3HYC", start=start),
-                                          {"User-Agent": "curl/8.5.0"}).decode("utf-8-sig"))):
-        try:
-            rows.append((r[0], float(r[1])))
-        except (ValueError, IndexError):
-            continue
+    rows = fred_series("BAMLH0A3HYC")[-400:]
     vals = [v for _, v in rows]
     s = ccc_lt_score(vals)
     cur, m60, hi = vals[-1], sum(vals[-60:]) / 60, max(vals[-120:])
